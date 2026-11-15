@@ -4,6 +4,7 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\SpaceAvailabilityController;
 use App\Http\Controllers\SpaceController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\BookingController;
 
 Route::prefix('auth')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:6,1');
@@ -31,4 +32,10 @@ Route::middleware('auth:sanctum')->group(function () {
         ->apiResource('espacos', SpaceController::class)
         ->only(['store', 'update', 'destroy'])
         ->parameters(['espacos' => 'space']);
+
+    // Reservas: voluntário e responsável solicitam e acompanham as suas (gestor só observa)
+    Route::middleware('profile:voluntario,responsavel')->group(function () {
+        Route::post('reservas', [BookingController::class, 'store']);
+        Route::get('minhas-reservas', [BookingController::class, 'mine']);
+    });
 });

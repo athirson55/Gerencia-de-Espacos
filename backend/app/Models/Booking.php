@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\BookingStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -22,9 +23,39 @@ class Booking extends Model
         ];
     }
 
+    /** Ativas: ocupam o horário e ainda não terminaram. */
+    public function scopeActive(Builder $query): Builder
+    {
+        $today = today()->toDateString();
+        $now = now()->format('H:i');
+
+        return $query->whereIn('status', BookingStatus::blocking())
+            ->where(function (Builder $q) use ($today, $now) {
+                $q->whereDate('date', '>', $today)
+                    ->orWhere(function (Builder $q) use ($today, $now) {
+                        $q->whereDate('date', $today)->where('end_time', '>', $now);
+                    });
+            });
+    }
+
+    /** Histórico: canceladas, recusadas ou que já terminaram. */
+    public function scopeHistory(Builder $query): Builder
+    {
+        $today = today()->toDateString();
+        $now = now()->format('H:i');
+
+        return $query->where(function (Builder $q) use ($today, $now) {
+            $q->whereNotIn('status', BookingStatus::blocking())
+                ->orWhereDate('date', '<', $today)
+                ->orWhere(function (Builder $q) use ($today, $now) {
+                    $q->whereDate('date', $today)->where('end_time', '<=', $now);
+                });
+        });
+    }
+
     public function space(): BelongsTo
     {
-        return $this->belongsTo(Space::class);
+        return $this->belongsTo(Space::class)->withTrashed();
     }
 
     public function user(): BelongsTo
