@@ -59,6 +59,21 @@ class DashboardMetrics
         ];
     }
 
+        /** Ocupação de cada espaço ativo no período (usado pelos relatórios). */
+    public function spaceOccupancy(?int $responsibleId, CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        return collect($this->stats($responsibleId, $from, $to)['by_space'])
+            ->map(fn ($s) => [
+                'space' => $s['space'],
+                'bookings' => $s['bookings'],
+                'occupied_minutes' => $s['occupied'],
+                'capacity_minutes' => $s['capacity'],
+                'rate' => $s['rate'],
+            ])
+            ->values()
+            ->all();
+    }
+
     private function stats(?int $responsibleId, CarbonImmutable $from, CarbonImmutable $to): array
     {
         $scoped = fn ($query) => $responsibleId === null
@@ -135,6 +150,7 @@ class DashboardMetrics
                 'space' => $space,
                 'rate' => $this->rate($occ, $cap),
                 'occupied' => $occ,
+                'capacity' => $cap,
                 'bookings' => $counts[$space->id] ?? 0,
             ];
         }

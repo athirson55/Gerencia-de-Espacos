@@ -8,6 +8,9 @@ use App\Http\Controllers\BookingController;
 use Illuminate\Support\Facades\Schedule;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\LgpdController;
+use App\Http\Controllers\ReportController;
+use App\Http\Middleware\EnsureActiveProfile;
 
 Route::prefix('auth')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:6,1');
@@ -19,7 +22,7 @@ Route::prefix('auth')->group(function () {
     });
 });
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class])->group(function () {
     // Consulta de espaços: qualquer perfil (token de seleção de perfil não passa)
     Route::middleware('profile:voluntario,responsavel,gestor')
         ->apiResource('espacos', SpaceController::class)
@@ -42,7 +45,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('minhas-reservas', [BookingController::class, 'mine']);
     });
 
-        // Reservas: voluntário e responsável solicitam, alteram, cancelam e acompanham (gestor só observa)
+    // Reservas: voluntário e responsável solicitam, alteram, cancelam e acompanham (gestor só observa)
     Route::middleware('profile:voluntario,responsavel')->group(function () {
         Route::post('reservas', [BookingController::class, 'store']);
         Route::get('minhas-reservas', [BookingController::class, 'mine']);
@@ -56,7 +59,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Schedule::command('bookings:send-reminders')->everyMinute();
 
-        // Notificações do usuário logado (qualquer perfil)
+    // Notificações do usuário logado (qualquer perfil)
     Route::get('notificacoes', [NotificationController::class, 'index']);
     Route::post('notificacoes/marcar-todas-lidas', [NotificationController::class, 'markAllAsRead']);
     Route::patch('notificacoes/{id}/lida', [NotificationController::class, 'markAsRead'])->whereUuid('id');
@@ -65,5 +68,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('dashboard/metricas', [DashboardController::class, 'metrics'])
         ->middleware('profile:gestor,responsavel');
 
+    // Relatórios: "simulação" em JSON e download em CSV (gestor vê tudo; responsável, só os seus espaços)
+    Route::middleware('profile:gestor,responsavel')->prefix('relatorios')->group(function () {
+        Route::get('{tipo}', [ReportController::class, 'preview'])->whereIn('tipo', ['reservas', 'ocupacao']);
+        Route::get('{tipo}/exportar', [ReportController::class, 'export'])->whereIn('tipo', ['reservas', 'ocupacao']);
+    });
+
+    // LGPD: direitos do titular, qualquer perfil, sempre sobre os próprios dados
+    Route::prefix('lgpd')->group(function () {
+        Route::get('meus-dados', [LgpdController::class, 'myData']);
+        Route::post('anonimizar', [LgpdController::class, 'anonymize']);
+    });
 
 });

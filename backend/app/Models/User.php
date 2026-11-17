@@ -17,7 +17,7 @@ class User extends Authenticatable
         'name', 'email', 'cpf', 'phone', 'google_id', 'password', 'is_active',
     ];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'cpf', 'phone', 'google_id'];
 
     protected function casts(): array
     {
