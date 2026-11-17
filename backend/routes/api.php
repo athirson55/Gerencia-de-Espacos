@@ -38,4 +38,16 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('reservas', [BookingController::class, 'store']);
         Route::get('minhas-reservas', [BookingController::class, 'mine']);
     });
+
+        // Reservas: voluntário e responsável solicitam, alteram, cancelam e acompanham (gestor só observa)
+    Route::middleware('profile:voluntario,responsavel')->group(function () {
+        Route::post('reservas', [BookingController::class, 'store']);
+        Route::get('minhas-reservas', [BookingController::class, 'mine']);
+        Route::patch('reservas/{booking}', [BookingController::class, 'update'])->whereNumber('booking');
+        Route::delete('reservas/{booking}', [BookingController::class, 'destroy'])->whereNumber('booking');
+    });
+
+    // Painel web: gestor vê todas; responsável, só as dos seus espaços
+    Route::get('reservas/recentes', [BookingController::class, 'recent'])
+        ->middleware('profile:gestor,responsavel');
 });

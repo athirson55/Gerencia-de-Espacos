@@ -9,6 +9,7 @@ use App\Models\Space;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -16,28 +17,93 @@ class BookingService
 {
     public function create(User $user, array $data): Booking
     {
+        return $this->run(function () use ($user, $data) {
+            // Trava a linha do espaço: pedidos simultâneos para o mesmo espaço entram em fila.
+            $space = $this->lockSpace((int) $data['space_id']);
+
+            $this->assertSpaceRules($space, $data);
+            $this->assertNoConflict($space, $data);
+
+            return Booking::create([
+                'space_id' => $space->id,
+                'user_id' => $user->id,
+                'date' => $data['date'],
+                'start_time' => $data['start_time'],
+                'end_time' => $data['end_time'],
+                'activity' => $data['activity'],
+                'notes' => $data['notes'] ?? null,
+                'status' => $space->requires_approval
+                    ? BookingStatus::Pendente
+                    : BookingStatus::Confirmada,
+            ]);
+        });
+    }
+
+    /** Altera data, horário, atividade ou observações (só antes de a reserva começar). */
+    public function update(Booking $booking, array $data): Booking
+    {
+        return $this->run(function () use ($booking, $data) {
+            $space = $this->lockSpace((int) $booking->space_id);
+
+            // Relê a reserva já com a trava, para não correr junto com um cancelamento
+            $booking = Booking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+            $editable = in_array($booking->status, [BookingStatus::Pendente, BookingStatus::Confirmada], true);
+            if (! $editable || $this->startsAt($booking)->lte(now())) {
+                $this->fail('status', 'Esta reserva não pode mais ser alterada.');
+            }
+
+            $current = [
+                'date' => $booking->date->toDateString(),
+                'start_time' => substr((string) $booking->start_time, 0, 5),
+                'end_time' => substr((string) $booking->end_time, 0, 5),
+            ];
+            $schedule = array_merge($current, Arr::only($data, ['date', 'start_time', 'end_time']));
+            $scheduleChanged = $schedule !== $current;
+
+            if ($scheduleChanged) {
+                if ($this->toMinutes($schedule['end_time']) <= $this->toMinutes($schedule['start_time'])) {
+                    $this->fail('end_time', 'O horário de término deve ser depois do início.');
+                }
+
+                $this->assertSpaceRules($space, $schedule);
+                $this->assertNoConflict($space, $schedule, $booking->id);
+            }
+
+            $booking->fill($schedule + Arr::only($data, ['activity', 'notes']));
+
+            // Mudou data/horário em espaço com aprovação: precisa ser aprovada de novo
+            if ($scheduleChanged && $space->requires_approval) {
+                $booking->status = BookingStatus::Pendente;
+            }
+
+            $booking->save();
+
+            return $booking;
+        });
+    }
+
+    /** Cancela (não apaga): o registro continua no histórico com status "cancelada". */
+    public function cancel(Booking $booking): Booking
+    {
+        return $this->run(function () use ($booking) {
+            $booking = Booking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+            $cancellable = in_array($booking->status, BookingStatus::blocking(), true);
+            if (! $cancellable || $this->endsAt($booking)->lte(now())) {
+                $this->fail('status', 'Esta reserva não pode mais ser cancelada.');
+            }
+
+            $booking->update(['status' => BookingStatus::Cancelada]);
+
+            return $booking;
+        });
+    }
+
+    private function run(callable $callback): Booking
+    {
         try {
-            return DB::transaction(function () use ($user, $data) {
-                // Trava a linha do espaço: pedidos simultâneos para o mesmo espaço entram em fila.
-                // Todo cadastro de reserva passa por aqui, então essa trava basta para serializar.
-                $space = Space::query()->whereKey($data['space_id'])->lockForUpdate()->firstOrFail();
-
-                $this->assertSpaceRules($space, $data);
-                $this->assertNoConflict($space, $data);
-
-                return Booking::create([
-                    'space_id' => $space->id,
-                    'user_id' => $user->id,
-                    'date' => $data['date'],
-                    'start_time' => $data['start_time'],
-                    'end_time' => $data['end_time'],
-                    'activity' => $data['activity'],
-                    'notes' => $data['notes'] ?? null,
-                    'status' => $space->requires_approval
-                        ? BookingStatus::Pendente
-                        : BookingStatus::Confirmada,
-                ]);
-            });
+            return DB::transaction($callback);
         } catch (QueryException $e) {
             // Segunda barreira: a constraint do Postgres (23P01 = exclusion_violation)
             if (($e->errorInfo[0] ?? null) === '23P01') {
@@ -46,6 +112,11 @@ class BookingService
 
             throw $e;
         }
+    }
+
+    private function lockSpace(int $id): Space
+    {
+        return Space::query()->whereKey($id)->lockForUpdate()->firstOrFail();
     }
 
     /** Regras de funcionamento do espaço. Erros viram 422 no campo correspondente. */
@@ -91,7 +162,7 @@ class BookingService
     }
 
     /** Sobreposição: existente.início < novo.fim  E  existente.fim > novo.início */
-    private function assertNoConflict(Space $space, array $data): void
+    private function assertNoConflict(Space $space, array $data, ?int $ignoreBookingId = null): void
     {
         $conflicts = Booking::query()
             ->where('space_id', $space->id)
@@ -99,6 +170,7 @@ class BookingService
             ->whereIn('status', BookingStatus::blocking())
             ->where('start_time', '<', $data['end_time'])
             ->where('end_time', '>', $data['start_time'])
+            ->when($ignoreBookingId, fn ($q, $id) => $q->where('id', '!=', $id))
             ->orderBy('start_time')
             ->get(['start_time', 'end_time', 'status']);
 
@@ -112,6 +184,16 @@ class BookingService
                 ])->all(),
             );
         }
+    }
+
+    private function startsAt(Booking $booking): CarbonImmutable
+    {
+        return CarbonImmutable::parse($booking->date->toDateString().' '.substr((string) $booking->start_time, 0, 5));
+    }
+
+    private function endsAt(Booking $booking): CarbonImmutable
+    {
+        return CarbonImmutable::parse($booking->date->toDateString().' '.substr((string) $booking->end_time, 0, 5));
     }
 
     private function fail(string $field, string $message): never

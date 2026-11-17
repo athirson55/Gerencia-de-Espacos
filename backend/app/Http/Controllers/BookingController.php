@@ -2,8 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\BookingStatus;
 use App\Http\Requests\Booking\StoreBookingRequest;
+use App\Http\Requests\Booking\UpdateBookingRequest;
 use App\Http\Resources\BookingResource;
+use App\Models\Booking;
+use App\Models\Profile;
+use App\Models\Space;
 use App\Services\BookingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,6 +47,81 @@ class BookingController extends Controller
             'historico' => $query->history()->orderByDesc('date')->orderByDesc('start_time'),
             default => $query->orderByDesc('date')->orderByDesc('start_time'),
         };
+
+        return BookingResource::collection(
+            $query->paginate($filters['per_page'] ?? 15)->withQueryString()
+        );
+    }
+
+    /** PATCH /api/reservas/{id}: só quem fez a reserva pode alterar. */
+    public function update(UpdateBookingRequest $request, Booking $booking, BookingService $service): BookingResource
+    {
+        if ((int) $booking->user_id !== (int) $request->user()->id) {
+            abort(403, 'Você só pode alterar as suas próprias reservas.');
+        }
+
+        $booking = $service->update($booking, $request->validated());
+
+        return new BookingResource($booking->load('space:id,name,location'));
+    }
+
+    /**
+     * DELETE /api/reservas/{id}: cancela (status "cancelada"), não apaga.
+     * Pode cancelar quem fez a reserva ou o responsável por aquele espaço.
+     */
+    public function destroy(Request $request, Booking $booking, BookingService $service): BookingResource
+    {
+        $user = $request->user();
+
+        $isOwner = (int) $booking->user_id === (int) $user->id;
+
+        $isSpaceManager = $user->currentAccessToken()->can(Profile::RESPONSAVEL)
+            && Space::withTrashed()
+                ->whereKey($booking->space_id)
+                ->where('responsible_id', $user->id)
+                ->exists();
+
+        if (! $isOwner && ! $isSpaceManager) {
+            abort(403, 'Você não tem permissão para cancelar esta reserva.');
+        }
+
+        $booking = $service->cancel($booking);
+
+        return new BookingResource($booking->load('space:id,name,location'));
+    }
+
+    /**
+     * GET /api/reservas/recentes (painel web)
+     * Gestor vê todas; responsável vê só as dos espaços pelos quais responde.
+     * Ordem: mais recém-criadas primeiro.
+     *   ?from=YYYY-MM-DD&to=YYYY-MM-DD   período, pela data da reserva (calendário Mês/Semana/Dia)
+     *   ?status=pendente|confirmada|...  ?space_id=1  ?per_page=15 (máx. 200)
+     */
+    public function recent(Request $request): AnonymousResourceCollection
+    {
+        $filters = $request->validate([
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('from'), ['after_or_equal:from'])],
+            'status' => ['nullable', Rule::enum(BookingStatus::class)],
+            'space_id' => ['nullable', 'integer'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
+        ]);
+
+        $user = $request->user();
+
+        $query = Booking::query()->with(['space:id,name,location', 'user:id,name']);
+
+        if (! $user->currentAccessToken()->can(Profile::GESTOR)) {
+            $query->whereIn('space_id', Space::withTrashed()->where('responsible_id', $user->id)->select('id'));
+        }
+
+        $query
+            ->when($filters['from'] ?? null, fn ($q, $d) => $q->whereDate('date', '>=', $d))
+            ->when($filters['to'] ?? null, fn ($q, $d) => $q->whereDate('date', '<=', $d))
+            ->when($filters['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
+            ->when($filters['space_id'] ?? null, fn ($q, $id) => $q->where('space_id', $id))
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
 
         return BookingResource::collection(
             $query->paginate($filters['per_page'] ?? 15)->withQueryString()

@@ -30,6 +30,10 @@ class BookingResource extends JsonResource
                 'name' => $this->space->name,
                 'location' => $this->space->location,
             ] : null),
+            'user' => $this->whenLoaded('user', fn () => [
+            'id' => $this->user->id,
+            'name' => $this->user->name,
+            ]),
             'created_at' => $this->created_at,
         ];
     }
