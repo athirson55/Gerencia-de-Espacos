@@ -5,6 +5,9 @@ use App\Http\Controllers\SpaceAvailabilityController;
 use App\Http\Controllers\SpaceController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\BookingController;
+use Illuminate\Support\Facades\Schedule;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\NotificationController;
 
 Route::prefix('auth')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:6,1');
@@ -50,4 +53,17 @@ Route::middleware('auth:sanctum')->group(function () {
     // Painel web: gestor vê todas; responsável, só as dos seus espaços
     Route::get('reservas/recentes', [BookingController::class, 'recent'])
         ->middleware('profile:gestor,responsavel');
+
+    Schedule::command('bookings:send-reminders')->everyMinute();
+
+        // Notificações do usuário logado (qualquer perfil)
+    Route::get('notificacoes', [NotificationController::class, 'index']);
+    Route::post('notificacoes/marcar-todas-lidas', [NotificationController::class, 'markAllAsRead']);
+    Route::patch('notificacoes/{id}/lida', [NotificationController::class, 'markAsRead'])->whereUuid('id');
+
+    // Dashboard: gestor vê tudo; responsável, só os seus espaços
+    Route::get('dashboard/metricas', [DashboardController::class, 'metrics'])
+        ->middleware('profile:gestor,responsavel');
+
+
 });

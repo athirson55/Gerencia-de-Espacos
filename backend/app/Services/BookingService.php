@@ -15,9 +15,13 @@ use Illuminate\Validation\ValidationException;
 
 class BookingService
 {
+    public function __construct(private BookingNotifier $notifier)
+    {
+    }
+
     public function create(User $user, array $data): Booking
     {
-        return $this->run(function () use ($user, $data) {
+        $booking = $this->run(function () use ($user, $data) {
             // Trava a linha do espaço: pedidos simultâneos para o mesmo espaço entram em fila.
             $space = $this->lockSpace((int) $data['space_id']);
 
@@ -37,12 +41,20 @@ class BookingService
                     : BookingStatus::Confirmada,
             ]);
         });
+
+        $this->notify(fn () => $booking->status === BookingStatus::Confirmada
+            ? $this->notifier->confirmed($booking)
+            : $this->notifier->pending($booking));
+
+        return $booking;
     }
 
     /** Altera data, horário, atividade ou observações (só antes de a reserva começar). */
     public function update(Booking $booking, array $data): Booking
     {
-        return $this->run(function () use ($booking, $data) {
+        $before = $booking->status;
+
+        $updated = $this->run(function () use ($booking, $data) {
             $space = $this->lockSpace((int) $booking->space_id);
 
             // Relê a reserva já com a trava, para não correr junto com um cancelamento
@@ -68,6 +80,9 @@ class BookingService
 
                 $this->assertSpaceRules($space, $schedule);
                 $this->assertNoConflict($space, $schedule, $booking->id);
+
+                // Novo horário: o lembrete precisa ser enviado de novo
+                $booking->reminded_at = null;
             }
 
             $booking->fill($schedule + Arr::only($data, ['activity', 'notes']));
@@ -81,12 +96,18 @@ class BookingService
 
             return $booking;
         });
+
+        if ($updated->status === BookingStatus::Pendente && $before !== BookingStatus::Pendente) {
+            $this->notify(fn () => $this->notifier->pending($updated));
+        }
+
+        return $updated;
     }
 
     /** Cancela (não apaga): o registro continua no histórico com status "cancelada". */
-    public function cancel(Booking $booking): Booking
+    public function cancel(Booking $booking, User $actor): Booking
     {
-        return $this->run(function () use ($booking) {
+        $cancelled = $this->run(function () use ($booking) {
             $booking = Booking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
 
             $cancellable = in_array($booking->status, BookingStatus::blocking(), true);
@@ -98,6 +119,16 @@ class BookingService
 
             return $booking;
         });
+
+        $this->notify(fn () => $this->notifier->cancelled($cancelled, $actor));
+
+        return $cancelled;
+    }
+
+    /** Uma falha ao notificar nunca pode derrubar a reserva. */
+    private function notify(callable $callback): void
+    {
+        rescue($callback);
     }
 
     private function run(callable $callback): Booking

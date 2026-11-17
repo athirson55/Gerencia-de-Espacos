@@ -85,7 +85,7 @@ class BookingController extends Controller
             abort(403, 'Você não tem permissão para cancelar esta reserva.');
         }
 
-        $booking = $service->cancel($booking);
+        $booking = $service->cancel($booking, $user);
 
         return new BookingResource($booking->load('space:id,name,location'));
     }
