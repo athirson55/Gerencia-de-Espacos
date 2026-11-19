@@ -1,6 +1,6 @@
 <script setup>
 import Dashboard from "./Dashboard.vue";
-import { ref, computed, watch, nextTick } from "vue";
+import { ref, reactive, computed, watch, nextTick, onMounted } from "vue";
 import {
   Sprout,
   House,
@@ -26,7 +26,9 @@ import {
   X,
   MapPin,
 } from "lucide-vue-next";
-import { spaces, initialReservations, initialUsers } from "./data";
+import { initialUsers } from "./data";
+import * as api from "./api";
+import { toSpace, toRecord, PROFILE_LABEL } from "./adapters";
 
 const page = ref("login");
 const profile = ref("Voluntário");
@@ -49,7 +51,13 @@ const bookingMessage = ref("");
 const statusFilter = ref("Todos");
 const adminMessage = ref("");
 const favorites = ref(loadData("sesfa-favorites", []));
-const records = ref(loadData("sesfa-reservations", initialReservations));
+// Dados que agora vêm da API (o protótipo guardava tudo no localStorage)
+const spaces = reactive([]);
+const records = ref([]);
+const pendingProfiles = ref([]);
+const userId = ref(null);
+const loadError = ref("");
+const availabilityData = ref(null);
 const audit = ref(loadData("sesfa-audit", []));
 const users = ref(loadUsers());
 const rules = ref(
@@ -87,7 +95,7 @@ function loadUsers() {
 
 const visibleSpaces = computed(() => {
   if (profile.value === "Responsável pelo Espaço") {
-    return spaces.filter((space) => space.id === 1 || space.id === 2);
+    return spaces.filter((space) => space.responsibleId === userId.value);
   }
   return spaces;
 });
@@ -145,17 +153,8 @@ const week = computed(() => {
   return days;
 });
 
-const scopedRecords = computed(() => {
-  if (profile.value === "Gestor") return records.value;
-  if (profile.value === "Responsável pelo Espaço") {
-    return records.value.filter(
-      (reservation) => reservation.space === 1 || reservation.space === 2,
-    );
-  }
-  return records.value.filter(
-    (reservation) => reservation.owner === name.value,
-  );
-});
+// A API já devolve só o que cada perfil pode ver
+const scopedRecords = computed(() => records.value);
 
 const shownRecords = computed(() => {
   if (profile.value === "Voluntário")
@@ -208,19 +207,16 @@ const usage = computed(() => {
   });
 });
 
+// Blocos de 2h (08h–20h) livres, a partir da disponibilidade devolvida pela API
 const slots = computed(() => {
+  const free = (availabilityData.value?.free_slots ?? []).map((f) => [
+    toMinutes(f.start_time),
+    toMinutes(f.end_time),
+  ]);
   const hours = [];
   for (let i = 0; i < 6; i++) {
-    const busy = records.value.some((reservation) => {
-      return (
-        reservation.space === current.value.id &&
-        reservation.date === date.value &&
-        reservation.slot <= i &&
-        (reservation.endSlot || reservation.slot + 1) > i &&
-        (reservation.status === "Pendente" ||
-          reservation.status === "Confirmada")
-      );
-    });
+    const start = (8 + i * 2) * 60;
+    const busy = !free.some(([a, b]) => a <= start && b >= start + 120);
     hours.push({ time: timeLabel(i), busy });
   }
   return hours;
@@ -233,18 +229,22 @@ function timeLabel(index) {
 }
 
 function spaceName(id) {
-  return spaces.find((space) => space.id === id).name;
+  return spaces.find((space) => space.id === id)?.name ?? "Espaço";
+}
+
+function toMinutes(time) {
+  const [h, m] = String(time).split(":").map(Number);
+  return h * 60 + (m || 0);
 }
 
 function reservationTime(reservation) {
+  if (reservation.startTime) {
+    return reservation.startTime + " — " + reservation.endTime;
+  }
   return (
     timeLabel(reservation.slot).split(" — ")[0] +
     " — " +
-    String(8 + (reservation.endSlot || reservation.slot + 1) * 2).padStart(
-      2,
-      "0",
-    ) +
-    ":00"
+    timeLabel(reservation.endSlot - 1).split(" — ")[1]
   );
 }
 
@@ -263,24 +263,42 @@ function countByTime(index) {
   }).length;
 }
 
-function login() {
+async function login() {
   error.value = "";
-  const normalizedEmail = email.value.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-    error.value = "Informe um e-mail válido.";
+  const typed = email.value.trim();
+  if (!typed || !password.value) {
+    error.value = "Informe seu e-mail e a senha.";
     return;
   }
-  const account = users.value.find(
-    (user) =>
-      user.email?.toLowerCase() === normalizedEmail &&
-      user.password === password.value,
-  );
-  if (!account) {
-    error.value = "E-mail ou senha inválidos.";
-    return;
+  try {
+    const data = await api.login(typed, password.value);
+    if (data.requires_profile_selection) {
+      // Mais de um perfil: o usuário escolhe como quer entrar
+      pendingProfiles.value = data.profiles;
+      password.value = "";
+      return;
+    }
+    await enterApp(data.user, data.active_profile.slug);
+  } catch (e) {
+    error.value = api.errorMessage(e);
   }
-  name.value = account.name;
-  profile.value = account.role;
+}
+
+async function chooseProfile(slug) {
+  error.value = "";
+  try {
+    const data = await api.selectProfile(slug);
+    pendingProfiles.value = [];
+    await enterApp(data.user, data.active_profile.slug);
+  } catch (e) {
+    error.value = api.errorMessage(e);
+  }
+}
+
+async function enterApp(user, slug) {
+  name.value = user.name;
+  userId.value = user.id;
+  profile.value = PROFILE_LABEL[slug];
   password.value = "";
   onlyFavorites.value = false;
   query.value = "";
@@ -289,6 +307,53 @@ function login() {
   equipment.value = "Todos";
   statusFilter.value = "Todos";
   page.value = "home";
+  await loadAll();
+}
+
+async function logout() {
+  await api.logout();
+  records.value = [];
+  spaces.splice(0, spaces.length);
+  pendingProfiles.value = [];
+  availabilityData.value = null;
+  userId.value = null;
+  loadError.value = "";
+  email.value = "";
+  password.value = "";
+  page.value = "login";
+}
+
+async function loadSpaces() {
+  const response = await api.spaces({ per_page: 100 });
+  spaces.splice(0, spaces.length, ...response.data.map(toSpace));
+}
+
+async function loadRecords() {
+  const response =
+    profile.value === "Voluntário"
+      ? await api.myBookings({ per_page: 100 })
+      : await api.recentBookings({ per_page: 200 });
+  records.value = response.data.map((b) => toRecord(b, name.value));
+}
+
+async function loadAll() {
+  loadError.value = "";
+  try {
+    await Promise.all([loadSpaces(), loadRecords()]);
+  } catch (e) {
+    loadError.value = api.errorMessage(e);
+  }
+}
+
+async function loadAvailability() {
+  availabilityData.value = null;
+  if (!current.value || !date.value) return;
+  try {
+    const response = await api.availability(current.value.id, date.value);
+    availabilityData.value = response.data;
+  } catch {
+    availabilityData.value = null;
+  }
 }
 
 function favorite(id) {
@@ -330,94 +395,53 @@ function saveRecords(action) {
   localStorage.setItem("sesfa-audit", JSON.stringify(audit.value));
 }
 
-function requestBooking() {
+async function requestBooking() {
   bookingMessage.value = "";
   if (selectedSlot.value === null || !activity.value.trim()) return;
-  const earliest = new Date();
-  earliest.setHours(0, 0, 0, 0);
-  earliest.setDate(earliest.getDate() + Number(rules.value.advance));
-  if (new Date(date.value + "T12:00:00") < earliest) {
-    bookingMessage.value =
-      "Selecione uma data com antecedência mínima de " +
-      rules.value.advance +
-      " dia(s).";
+  if (endSlot.value <= selectedSlot.value) {
+    bookingMessage.value = "O horário de término deve ser depois do início.";
     showResult(bookingMessage.value, true);
     return;
   }
-  if (
-    endSlot.value <= selectedSlot.value ||
-    (endSlot.value - selectedSlot.value) * 2 > rules.value.maximum
-  ) {
+  const hour = (slot) => String(8 + slot * 2).padStart(2, "0") + ":00";
+  try {
+    const response = await api.createBooking({
+      space_id: current.value.id,
+      date: date.value,
+      start_time: hour(selectedSlot.value),
+      end_time: hour(endSlot.value),
+      activity: activity.value.trim(),
+      notes: notes.value.trim() || null,
+    });
+    selectedSlot.value = null;
+    activity.value = "";
+    notes.value = "";
     bookingMessage.value =
-      "Revise o horário de término e o limite de uso de " +
-      rules.value.maximum +
-      " horas.";
+      response.data.status === "pendente"
+        ? "Solicitação enviada. Acompanhe o status em suas reservas."
+        : "Reserva confirmada. Consulte os detalhes em suas reservas.";
+    showResult(bookingMessage.value, false);
+    await Promise.all([loadRecords(), loadAvailability()]);
+  } catch (e) {
+    bookingMessage.value = api.errorMessage(e);
     showResult(bookingMessage.value, true);
-    return;
+    if (e.status === 409) await loadAvailability(); // alguém reservou antes: atualiza os horários
   }
-  if (
-    slots.value
-      .slice(selectedSlot.value, endSlot.value)
-      .some((slot) => slot.busy)
-  ) {
-    bookingMessage.value =
-      "Este horário já está ocupado. Escolha outro horário.";
-    showResult(bookingMessage.value, true);
-    return;
-  }
-  let status = "Confirmada";
-  if (rules.value.approval) status = "Pendente";
-  records.value.push({
-    id: Date.now(),
-    space: current.value.id,
-    date: date.value,
-    slot: selectedSlot.value,
-    endSlot: endSlot.value,
-    notes: notes.value.trim(),
-    owner: name.value,
-    activity: activity.value.trim(),
-    status,
-  });
-  saveRecords("Solicitou reserva de " + current.value.name);
-  selectedSlot.value = null;
-  activity.value = "";
-  bookingMessage.value =
-    "Reserva confirmada. Consulte os detalhes em suas reservas.";
-  if (rules.value.approval) {
-    bookingMessage.value =
-      "Solicitação enviada. Acompanhe o status em suas reservas.";
-  }
-  notify("Reserva " + status.toLowerCase(), bookingMessage.value);
-  showResult(bookingMessage.value, false);
 }
 
-function changeStatus(reservation, status) {
-  if (profile.value === "Voluntário") {
-    if (reservation.owner !== name.value || status !== "Cancelada") return;
+async function changeStatus(reservation, status) {
+  try {
+    if (status === "Cancelada") {
+      await api.cancelBooking(reservation.id);
+    } else {
+      // Aprovar e recusar ainda não têm endpoint na API (próxima etapa)
+      showResult("Aprovar e recusar solicitações será ligado à API na próxima etapa.", true);
+      return;
+    }
+    await loadRecords();
+  } catch (e) {
+    showResult(api.errorMessage(e), true);
   }
-  if (profile.value === "Responsável pelo Espaço") {
-    if (reservation.space !== 1 && reservation.space !== 2) return;
-  }
-  if (status === "Confirmada") {
-    const conflict = records.value.some((other) => {
-      return (
-        other.id !== reservation.id &&
-        other.space === reservation.space &&
-        other.date === reservation.date &&
-        other.slot < (reservation.endSlot || reservation.slot + 1) &&
-        (other.endSlot || other.slot + 1) > reservation.slot &&
-        other.status === "Confirmada"
-      );
-    });
-    if (conflict) return;
-  }
-  reservation.status = status;
-  notify(
-    "Reserva " + status.toLowerCase(),
-    spaceName(reservation.space) + " · " + reservation.activity,
-    reservation.owner,
-  );
-  saveRecords(status + ": " + reservation.activity);
 }
 
 function saveAdmin() {
@@ -440,76 +464,14 @@ function saveAdmin() {
   adminMessage.value = "Configurações salvas.";
 }
 
-function exportReport() {
-  const rows = [
-    ["Espaço", "Data", "Horário", "Responsável", "Atividade", "Status"],
-  ];
-  for (const reservation of records.value) {
-    rows.push([
-      spaceName(reservation.space),
-      reservation.date,
-      timeLabel(reservation.slot),
-      reservation.owner,
-      reservation.activity,
-      reservation.status,
-    ]);
+async function exportReport() {
+  try {
+    await api.downloadReport("reservas", {}); // padrão: mês atual
+  } catch (e) {
+    showResult(api.errorMessage(e), true);
   }
-  let csv = "\ufeff";
-  for (const row of rows) {
-    const columns = row.map(
-      (value) => '"' + String(value).replaceAll('"', '""') + '"',
-    );
-    csv += columns.join(";") + "\r\n";
-  }
-  const file = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(file);
-  link.download = "relatorio-espacos.csv";
-  link.click();
-  URL.revokeObjectURL(link.href);
 }
 
-const notes = ref("");
-const endSlot = ref(1);
-const reservationTab = ref("Ativas");
-const resultMessage = ref("");
-const resultError = ref(false);
-const dialog = ref(null);
-let lastFocus = null;
-const notifications = ref(loadData("sesfa-notifications", []));
-const myNotifications = computed(() =>
-  notifications.value.filter((n) => n.owner === name.value),
-);
-const reminders = computed(() =>
-  records.value
-    .filter(
-      (r) =>
-        r.owner === name.value &&
-        r.status === "Confirmada" &&
-        r.date >= new Date().toLocaleDateString("en-CA"),
-    )
-    .map((r) => ({
-      id: "reminder-" + r.id,
-      title: "Lembrete de reserva",
-      text:
-        spaceName(r.space) +
-        " · " +
-        shortDate(r.date) +
-        " · " +
-        timeLabel(r.slot),
-    })),
-);
-watch(selectedSlot, (value) => {
-  if (value !== null) endSlot.value = value + 1;
-});
-watch(page, async () => {
-  await nextTick();
-  const heading = document.querySelector("main h1, main h2");
-  if (heading) {
-    heading.setAttribute("tabindex", "-1");
-    heading.focus();
-  }
-});
 function notify(title, text, owner = name.value) {
   notifications.value.unshift({
     id: Date.now(),
@@ -543,6 +505,27 @@ function closeResult() {
   dialog.value.close();
   if (lastFocus?.isConnected) lastFocus.focus();
 }
+
+// Horários livres: busca na API quando abre a agenda/reserva ou troca espaço/data
+watch([() => current.value?.id, date, page], () => {
+  if (["booking", "calendar"].includes(page.value)) loadAvailability();
+});
+
+// Recarregou a página com o token ainda válido: volta direto para dentro do sistema
+onMounted(async () => {
+  if (!api.getToken()) return;
+  try {
+    const data = await api.me();
+    if (!data.active_profile) {
+      api.setToken(null);
+      return;
+    }
+    await enterApp(data.user, data.active_profile.slug);
+  } catch {
+    api.setToken(null);
+  }
+});
+
 </script>
 <template>
   <div class="app" :class="{ light }">
@@ -554,7 +537,7 @@ function closeResult() {
     >
       <h2 id="result-title">
         {{
-          resultError ? "Não foi possível reservar" : "Solicitação registrada"
+          resultError ? "Não foi possível concluir" : "Solicitação registrada"
         }}
       </h2>
       <p role="status">{{ resultMessage }}</p>
@@ -627,6 +610,22 @@ function closeResult() {
               </button>
             </div>
             <p v-if="error" class="error" role="alert">{{ error }}</p>
+                        <div
+              v-if="pendingProfiles.length"
+              role="group"
+              aria-label="Escolha como quer entrar"
+            >
+              <p class="help">Entrar como:</p>
+              <button
+                v-for="p in pendingProfiles"
+                :key="p.slug"
+                type="button"
+                class="secondary wide"
+                @click="chooseProfile(p.slug)"
+              >
+                {{ p.name }}
+              </button>
+            </div>
             <button class="primary wide">Entrar <ArrowRight /></button>
             <p class="help">
               Acessos de demonstração
@@ -639,8 +638,7 @@ function closeResult() {
               </li>
             </ul>
             <p class="demo-notice">
-              Protótipo local: autenticação demonstrativa, sem validação em
-              servidor.
+              Contas de demonstração do ambiente de desenvolvimento.
             </p>
           </form>
         </section>
@@ -738,16 +736,12 @@ function closeResult() {
           <p>Juntos por uma SESFA mais organizada e eficiente.</p>
           <div class="wave"></div>
         </div>
-        <button
-          class="logout"
-          @click="
-            page = 'login';
-            email = '';
-            password = '';
-          "
-        >
-          <LogOut /> Sair
-        </button>
+          <button
+            class="logout"
+            @click="logout"
+          >
+            <LogOut /> Sair
+         </button>
       </aside>
       <div class="workspace">
         <header class="topbar">
@@ -770,6 +764,7 @@ function closeResult() {
           </div>
         </header>
         <main id="main-content" class="content">
+          <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
           <Dashboard
             v-if="page === 'home' && profile !== 'Voluntário'"
             :spaces="visibleSpaces"
@@ -1073,16 +1068,15 @@ function closeResult() {
               <h2>Sobre o espaço</h2>
               <p>{{ current.description }}</p>
               <h2>Regras de uso</h2>
-              <ul>
-                <li>Mantenha o ambiente limpo e organizado.</li>
-                <li>Respeite o horário e a capacidade do ambiente.</li>
-                <li>Não consuma alimentos no espaço.</li>
-                <li>
-                  Solicite com pelo menos {{ rules.advance }} dia(s) de
-                  antecedência.
-                </li>
-                <li>Tempo máximo de uso: {{ rules.maximum }} horas.</li>
-              </ul>
+                <ul>
+                  <li v-for="rule in current.rules" :key="rule">{{ rule }}</li>
+                  <li>
+                    Solicite com pelo menos {{ current.minAdvanceDays }} dia(s) de
+                    antecedência.
+                  </li>
+                  <li>Tempo máximo de uso: {{ current.maxDurationHours }} horas.</li>
+                  <li>Funcionamento: {{ current.opensAt }} às {{ current.closesAt }}.</li>
+                </ul>
               <button
                 class="primary"
                 @click="
