@@ -80,4 +80,10 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
         Route::post('anonimizar', [LgpdController::class, 'anonymize']);
     });
 
+        // Aprovação das solicitações: só o responsável pelo espaço (o gestor apenas observa)
+    Route::middleware('profile:responsavel')->group(function () {
+        Route::patch('reservas/{booking}/aprovar', [BookingController::class, 'approve'])->whereNumber('booking');
+        Route::patch('reservas/{booking}/recusar', [BookingController::class, 'reject'])->whereNumber('booking');
+    });
+
 });

@@ -120,6 +120,37 @@ class NotificationTest extends TestCase
         $this->assertSame('pendente', $this->volunteer->notifications()->first()->data['type']);
     }
 
+        public function test_new_pending_request_notifies_the_space_responsible(): void
+    {
+        $space = $this->makeSpace(['name' => 'Auditório', 'requires_approval' => true]);
+
+        $this->postJson('/api/reservas', [
+            'space_id' => $space->id, 'date' => '2026-11-10',
+            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Palestra',
+        ], $this->tokenFor($this->volunteer, Profile::VOLUNTARIO))->assertCreated();
+
+        $this->assertSame(1, $this->volunteer->notifications()->count());
+
+        $this->assertSame(1, $this->owner->notifications()->count());
+        $notification = $this->owner->notifications()->first();
+        $this->assertSame('solicitacao', $notification->data['type']);
+        $this->assertSame('Nova solicitação de reserva', $notification->data['title']);
+        $this->assertStringContainsString('vol@test.com', $notification->data['message']);
+    }
+
+    public function test_responsible_requesting_in_own_space_is_not_notified_twice(): void
+    {
+        $space = $this->makeSpace(['name' => 'Auditório', 'requires_approval' => true]);
+
+        $this->postJson('/api/reservas', [
+            'space_id' => $space->id, 'date' => '2026-11-10',
+            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Reunião',
+        ], $this->tokenFor($this->owner, Profile::RESPONSAVEL))->assertCreated();
+
+        $this->assertSame(1, $this->owner->notifications()->count());
+        $this->assertSame('pendente', $this->owner->notifications()->first()->data['type']);
+    }
+
     public function test_responsible_cancelling_notifies_the_requester(): void
     {
         $booking = $this->booking();

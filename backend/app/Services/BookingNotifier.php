@@ -37,6 +37,27 @@ class BookingNotifier
         ));
     }
 
+        /** Nova solicitação aguardando aprovação: avisa o responsável pelo espaço. */
+    public function newRequest(Booking $booking): void
+    {
+        $booking->loadMissing(['space.responsible', 'user']);
+
+        $responsible = $booking->space?->responsible;
+
+        // Quem pede e quem aprova é a mesma pessoa: não precisa avisar
+        if (! $responsible || $responsible->id === $booking->user_id) {
+            return;
+        }
+
+        $responsible->notify(new BookingNotification(
+            'solicitacao',
+            'Nova solicitação de reserva',
+            "{$booking->user->name} solicitou a reserva {$this->describe($booking)}. Aguarda sua aprovação.",
+            $booking->id,
+            $booking->space_id,
+        ));
+    }
+
     /**
      * Reserva cancelada.
      * - Cancelada por outra pessoa (o responsável): avisa quem pediu.
@@ -85,6 +106,43 @@ class BookingNotifier
             'lembrete',
             'Lembrete',
             "Sua reserva {$this->describe($booking)} começa em {$label}.",
+            $booking->id,
+            $booking->space_id,
+        ));
+    }
+
+        /** Solicitação aprovada pelo responsável: avisa quem pediu. */
+    public function approved(Booking $booking, User $by): void
+    {
+        $booking->loadMissing(['space', 'user']);
+
+        // O responsável reservou o próprio espaço e aprovou: não há quem avisar
+        if ((int) $booking->user_id === (int) $by->id) {
+            return;
+        }
+
+        $booking->user->notify(new BookingNotification(
+            'confirmada',
+            'Reserva confirmada',
+            "Sua solicitação {$this->describe($booking)} foi aprovada pelo responsável pelo espaço.",
+            $booking->id,
+            $booking->space_id,
+        ));
+    }
+
+    /** Solicitação recusada pelo responsável: avisa quem pediu. */
+    public function rejected(Booking $booking, User $by): void
+    {
+        $booking->loadMissing(['space', 'user']);
+
+        if ((int) $booking->user_id === (int) $by->id) {
+            return;
+        }
+
+        $booking->user->notify(new BookingNotification(
+            'recusada',
+            'Solicitação recusada',
+            "Sua solicitação {$this->describe($booking)} foi recusada pelo responsável pelo espaço.",
             $booking->id,
             $booking->space_id,
         ));

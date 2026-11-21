@@ -90,6 +90,38 @@ class BookingController extends Controller
         return new BookingResource($booking->load('space:id,name,location'));
     }
 
+        /** PATCH /api/reservas/{id}/aprovar: só o responsável pelo espaço. */
+    public function approve(Request $request, Booking $booking, BookingService $service): BookingResource
+    {
+        $this->authorizeReview($request, $booking);
+
+        $booking = $service->approve($booking, $request->user());
+
+        return new BookingResource($booking->load(['space:id,name,location', 'user:id,name']));
+    }
+
+    /** PATCH /api/reservas/{id}/recusar: só o responsável pelo espaço. */
+    public function reject(Request $request, Booking $booking, BookingService $service): BookingResource
+    {
+        $this->authorizeReview($request, $booking);
+
+        $booking = $service->reject($booking, $request->user());
+
+        return new BookingResource($booking->load(['space:id,name,location', 'user:id,name']));
+    }
+
+    private function authorizeReview(Request $request, Booking $booking): void
+    {
+        $manages = Space::withTrashed()
+            ->whereKey($booking->space_id)
+            ->where('responsible_id', $request->user()->id)
+            ->exists();
+
+        if (! $manages) {
+            abort(403, 'Você não é o responsável por este espaço.');
+        }
+    }
+
     /**
      * GET /api/reservas/recentes (painel web)
      * Gestor vê todas; responsável vê só as dos espaços pelos quais responde.

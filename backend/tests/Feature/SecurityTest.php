@@ -94,6 +94,8 @@ class SecurityTest extends TestCase
             ['POST', '/api/reservas', [], [Profile::GESTOR => 403, Profile::RESPONSAVEL => 422, Profile::VOLUNTARIO => 422]],
             ['PATCH', $booking, [], [Profile::GESTOR => 403]],
             ['DELETE', $booking, [], [Profile::GESTOR => 403]],
+            ['PATCH', "{$booking}/aprovar", [], [Profile::GESTOR => 403, Profile::VOLUNTARIO => 403, Profile::RESPONSAVEL => 422]],
+            ['PATCH', "{$booking}/recusar", [], [Profile::GESTOR => 403, Profile::VOLUNTARIO => 403, Profile::RESPONSAVEL => 422]],
             ['GET', '/api/reservas/recentes', [], $panel],
             ['GET', '/api/dashboard/metricas', [], $panel],
             ['GET', '/api/relatorios/reservas', [], $panel],

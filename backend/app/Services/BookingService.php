@@ -42,9 +42,16 @@ class BookingService
             ]);
         });
 
-        $this->notify(fn () => $booking->status === BookingStatus::Confirmada
-            ? $this->notifier->confirmed($booking)
-            : $this->notifier->pending($booking));
+        $this->notify(function () use ($booking) {
+            if ($booking->status === BookingStatus::Confirmada) {
+                $this->notifier->confirmed($booking);
+
+                return;
+            }
+
+            $this->notifier->pending($booking);
+            $this->notifier->newRequest($booking);
+        });
 
         return $booking;
     }
@@ -98,7 +105,10 @@ class BookingService
         });
 
         if ($updated->status === BookingStatus::Pendente && $before !== BookingStatus::Pendente) {
-            $this->notify(fn () => $this->notifier->pending($updated));
+            $this->notify(function () use ($updated) {
+                $this->notifier->pending($updated);
+                $this->notifier->newRequest($updated);
+            });
         }
 
         return $updated;
@@ -123,6 +133,62 @@ class BookingService
         $this->notify(fn () => $this->notifier->cancelled($cancelled, $actor));
 
         return $cancelled;
+    }
+
+        /** O responsável aprova uma solicitação pendente (só antes de o horário começar). */
+    public function approve(Booking $booking, User $reviewer): Booking
+    {
+        $approved = $this->run(function () use ($booking, $reviewer) {
+            $booking = $this->lockPending($booking);
+
+            if ($this->startsAt($booking)->lte(now())) {
+                $this->fail('status', 'O horário desta solicitação já começou ou passou. Recuse a solicitação.');
+            }
+
+            $booking->update([
+                'status' => BookingStatus::Confirmada,
+                'reviewed_by' => $reviewer->id,
+                'reviewed_at' => now(),
+            ]);
+
+            return $booking;
+        });
+
+        $this->notify(fn () => $this->notifier->approved($approved, $reviewer));
+
+        return $approved;
+    }
+
+    /** O responsável recusa uma solicitação pendente: o horário volta a ficar livre. */
+    public function reject(Booking $booking, User $reviewer): Booking
+    {
+        $rejected = $this->run(function () use ($booking, $reviewer) {
+            $booking = $this->lockPending($booking);
+
+            $booking->update([
+                'status' => BookingStatus::Recusada,
+                'reviewed_by' => $reviewer->id,
+                'reviewed_at' => now(),
+            ]);
+
+            return $booking;
+        });
+
+        $this->notify(fn () => $this->notifier->rejected($rejected, $reviewer));
+
+        return $rejected;
+    }
+
+    /** Relê a reserva já com a trava: se alguém analisou antes, falha em vez de analisar duas vezes. */
+    private function lockPending(Booking $booking): Booking
+    {
+        $locked = Booking::query()->whereKey($booking->id)->lockForUpdate()->firstOrFail();
+
+        if ($locked->status !== BookingStatus::Pendente) {
+            $this->fail('status', 'Esta solicitação já foi analisada.');
+        }
+
+        return $locked;
     }
 
     /** Uma falha ao notificar nunca pode derrubar a reserva. */
