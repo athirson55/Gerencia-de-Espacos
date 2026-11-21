@@ -103,6 +103,8 @@ export const createBooking = (payload) => post("/reservas", payload);
 export const myBookings = (params) => get("/minhas-reservas", params); // status: ativas | historico
 export const updateBooking = (id, payload) => patch(`/reservas/${id}`, payload);
 export const cancelBooking = (id) => del(`/reservas/${id}`);
+export const approveBooking = (id) => patch(`/reservas/${id}/aprovar`);
+export const rejectBooking = (id) => patch(`/reservas/${id}/recusar`);
 export const recentBookings = (params) => get("/reservas/recentes", params); // painel web
 
 // ---------- Dashboard ----------

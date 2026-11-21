@@ -79,3 +79,15 @@ export function toRecord(b, fallbackOwner = "") {
     status: STATUS_LABEL[b.status] ?? b.status,
   };
 }
+
+// Aviso do servidor -> formato da tela de notificações
+export function toNotification(n) {
+  return {
+    id: n.id,
+    type: n.type,
+    title: n.title,
+    text: n.message,
+    read: n.read,
+    createdAt: n.created_at,
+  };
+}

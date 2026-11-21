@@ -28,7 +28,7 @@ import {
 } from "lucide-vue-next";
 import { initialUsers } from "./data";
 import * as api from "./api";
-import { toSpace, toRecord, PROFILE_LABEL } from "./adapters";
+import { toSpace, toRecord, toNotification, PROFILE_LABEL } from "./adapters";
 
 const page = ref("login");
 const profile = ref("Voluntário");
@@ -313,6 +313,7 @@ async function enterApp(user, slug) {
 async function logout() {
   await api.logout();
   records.value = [];
+  notifications.value = [];
   spaces.splice(0, spaces.length);
   pendingProfiles.value = [];
   availabilityData.value = null;
@@ -341,6 +342,7 @@ async function loadAll() {
   try {
     await loadSpaces(); // espaços primeiro: as listas de reservas dependem deles
     await loadRecords();
+    await loadNotifications();
   } catch (e) {
     loadError.value = api.errorMessage(e);
   }
@@ -373,10 +375,22 @@ function availability(space) {
   page.value = "details";
 }
 
-function changeDate() {
-  if (!date.value) date.value = "2026-11-10";
-  selectedSlot.value = null;
-  bookingMessage.value = "";
+async function changeStatus(reservation, status) {
+  try {
+    if (status === "Cancelada") {
+      await api.cancelBooking(reservation.id);
+    } else if (status === "Confirmada") {
+      await api.approveBooking(reservation.id);
+      showResult("Solicitação aprovada. O solicitante foi avisado.", false);
+    } else if (status === "Recusada") {
+      await api.rejectBooking(reservation.id);
+      showResult("Solicitação recusada. O solicitante foi avisado.", false);
+    }
+    await loadRecords();
+  } catch (e) {
+    showResult(api.errorMessage(e), true);
+    await loadRecords().catch(() => {}); // alguém pode ter analisado antes: atualiza a lista
+  }
 }
 
 function shift(days) {
@@ -422,26 +436,11 @@ async function requestBooking() {
         ? "Solicitação enviada. Acompanhe o status em suas reservas."
         : "Reserva confirmada. Consulte os detalhes em suas reservas.";
     showResult(bookingMessage.value, false);
-    await Promise.all([loadRecords(), loadAvailability()]);
+    await Promise.all([loadRecords(), loadAvailability(), loadNotifications()]);
   } catch (e) {
     bookingMessage.value = api.errorMessage(e);
     showResult(bookingMessage.value, true);
     if (e.status === 409) await loadAvailability(); // alguém reservou antes: atualiza os horários
-  }
-}
-
-async function changeStatus(reservation, status) {
-  try {
-    if (status === "Cancelada") {
-      await api.cancelBooking(reservation.id);
-    } else {
-      // Aprovar e recusar ainda não têm endpoint na API (próxima etapa)
-      showResult("Aprovar e recusar solicitações será ligado à API na próxima etapa.", true);
-      return;
-    }
-    await loadRecords();
-  } catch (e) {
-    showResult(api.errorMessage(e), true);
   }
 }
 
@@ -480,10 +479,8 @@ const resultMessage = ref("");
 const resultError = ref(false);
 const dialog = ref(null);
 let lastFocus = null;
-const notifications = ref(loadData("sesfa-notifications", []));
-const myNotifications = computed(() =>
-  notifications.value.filter((n) => n.owner === name.value),
-);
+const notifications = ref([]); // vem do servidor (GET /api/notificacoes)
+const myNotifications = computed(() => notifications.value);
 const reminders = computed(() =>
   records.value
     .filter(
@@ -507,13 +504,11 @@ watch(selectedSlot, (value) => {
   if (value !== null) endSlot.value = value + 1;
 });
 
-watch(page, async () => {
-  await nextTick();
-  const heading = document.querySelector("main h1, main h2");
-  if (heading) {
-    heading.setAttribute("tabindex", "-1");
-    heading.focus();
-  }
+watch(page, (value) => {
+  if (!userId.value) return;
+  if (value === "notifications") loadNotifications();
+  // Voltou para o início ou para as solicitações: traz as reservas mais recentes
+  if (["home", "reservations"].includes(value)) loadRecords().catch(() => {});
 });
 
 function notify(title, text, owner = name.value) {
@@ -529,15 +524,24 @@ function notify(title, text, owner = name.value) {
     JSON.stringify(notifications.value),
   );
 }
-function readNotifications() {
-  notifications.value.forEach((n) => {
-    if (n.owner === name.value) n.read = true;
-  });
-  localStorage.setItem(
-    "sesfa-notifications",
-    JSON.stringify(notifications.value),
-  );
+async function loadNotifications() {
+  try {
+    const response = await api.notifications({ per_page: 50 });
+    notifications.value = response.data.map(toNotification);
+  } catch {
+    /* mantém a lista que já estava na tela */
+  }
 }
+
+async function readNotifications() {
+  try {
+    await api.markAllNotificationsRead();
+    notifications.value.forEach((n) => (n.read = true));
+  } catch (e) {
+    showResult(api.errorMessage(e), true);
+  }
+}
+
 async function showResult(message, isError) {
   resultMessage.value = message;
   resultError.value = isError;
@@ -554,6 +558,18 @@ function closeResult() {
 watch([() => current.value?.id, date, page], () => {
   if (["booking", "calendar"].includes(page.value)) loadAvailability();
 });
+
+// Abriu a tela de notificações: busca os avisos mais recentes
+watch(page, (value) => {
+  if (value === "notifications") loadNotifications();
+});
+
+// Avisos novos (ex.: nova solicitação para o responsável) chegam sem precisar sair e entrar
+setInterval(() => {
+  if (!userId.value) return;
+  loadNotifications();
+  loadRecords().catch(() => {});
+}, 30000);
 
 // Recarregou a página com o token ainda válido: volta direto para dentro do sistema
 onMounted(async () => {
@@ -1519,6 +1535,7 @@ onMounted(async () => {
                     class="primary"
                     @click="changeStatus(r, 'Confirmada')"
                   >
+                  <div class="row-actions" v-if="profile === 'Responsável pelo Espaço'"></div>
                     Aprovar <Check size="15" />
                   </button>
                 </div>
@@ -1639,7 +1656,7 @@ onMounted(async () => {
                   <span class="reservation-status" :class="r.status">{{
                     r.status
                   }}</span><template
-                    v-if="profile !== 'Voluntário' && r.status === 'Pendente'"
+                    v-if="profile === 'Responsável pelo Espaço' && r.status === 'Pendente'"
                     ><button
                       class="secondary"
                       @click="changeStatus(r, 'Recusada')"
