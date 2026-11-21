@@ -306,8 +306,8 @@ async function enterApp(user, slug) {
   capacity.value = 0;
   equipment.value = "Todos";
   statusFilter.value = "Todos";
-  page.value = "home";
   await loadAll();
+  page.value = "home";
 }
 
 async function logout() {
@@ -339,7 +339,8 @@ async function loadRecords() {
 async function loadAll() {
   loadError.value = "";
   try {
-    await Promise.all([loadSpaces(), loadRecords()]);
+    await loadSpaces(); // espaços primeiro: as listas de reservas dependem deles
+    await loadRecords();
   } catch (e) {
     loadError.value = api.errorMessage(e);
   }
@@ -472,6 +473,49 @@ async function exportReport() {
   }
 }
 
+const notes = ref("");
+const endSlot = ref(1);
+const reservationTab = ref("Ativas");
+const resultMessage = ref("");
+const resultError = ref(false);
+const dialog = ref(null);
+let lastFocus = null;
+const notifications = ref(loadData("sesfa-notifications", []));
+const myNotifications = computed(() =>
+  notifications.value.filter((n) => n.owner === name.value),
+);
+const reminders = computed(() =>
+  records.value
+    .filter(
+      (r) =>
+        r.owner === name.value &&
+        r.status === "Confirmada" &&
+        r.date >= new Date().toLocaleDateString("en-CA"),
+    )
+    .map((r) => ({
+      id: "reminder-" + r.id,
+      title: "Lembrete de reserva",
+      text:
+        spaceName(r.space) +
+        " · " +
+        shortDate(r.date) +
+        " · " +
+        timeLabel(r.slot),
+    })),
+);
+watch(selectedSlot, (value) => {
+  if (value !== null) endSlot.value = value + 1;
+});
+
+watch(page, async () => {
+  await nextTick();
+  const heading = document.querySelector("main h1, main h2");
+  if (heading) {
+    heading.setAttribute("tabindex", "-1");
+    heading.focus();
+  }
+});
+
 function notify(title, text, owner = name.value) {
   notifications.value.unshift({
     id: Date.now(),
@@ -583,13 +627,13 @@ onMounted(async () => {
             <span class="step">BOM TER VOCÊ AQUI</span>
             <h2>Acesse sua conta.</h2>
             <p>Entre para encontrar o espaço do seu próximo encontro.</p>
-            <label for="email">E-mail</label
+            <label for="email">Email</label
             ><input
               id="email"
               v-model="email"
               type="email"
               autocomplete="username"
-              placeholder="voce@sesfa.org.br"
+              placeholder="seu email"
               required
             /><label for="password">Senha</label>
             <div class="password">
@@ -1110,13 +1154,27 @@ onMounted(async () => {
                   type="date"
                   v-model="date"
                   required
-                  @change="changeDate" /></label
-              ><label
+                  @change="changeDate"
+              /></label>
+              <p
+                v-if="availabilityData && !availabilityData.available"
+                class="error"
+                role="status"
+              >
+                {{ availabilityData.message }}
+              </p>
+              <label
                 >Horário de início<select v-model="selectedSlot" required>
                   <option :value="null" disabled>Selecione um horário</option>
                   <option v-for="(slot, i) in slots" :key="i" :value="i">
                     {{ timeLabel(i).split(" — ")[0] }}
-                    {{ slot.busy ? "· Ocupado" : "" }}
+                    {{
+                      slot.busy
+                        ? availabilityData?.available === false
+                          ? "· Indisponível"
+                          : "· Ocupado"
+                        : ""
+                    }}
                   </option>
                 </select></label
               ><label
@@ -1440,7 +1498,7 @@ onMounted(async () => {
                 <div>
                   <img
                     class="reservation-photo"
-                    :src="spaces.find((s) => s.id === r.space).image"
+                    :src="spaces.find((s) => s.id === r.space)?.image"
                     :alt="spaceName(r.space)"
                   />
                   <h3>{{ r.activity }}</h3>
@@ -1564,7 +1622,7 @@ onMounted(async () => {
                 <div>
                   <img
                     class="reservation-photo"
-                    :src="spaces.find((s) => s.id === r.space).image"
+                    :src="spaces.find((s) => s.id === r.space)?.image"
                     :alt="spaceName(r.space)"
                   />
                   <h3>{{ r.activity }}</h3>
