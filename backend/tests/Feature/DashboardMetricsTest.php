@@ -135,6 +135,21 @@ class DashboardMetricsTest extends TestCase
             ->assertJsonPath('data.period.to', '2026-11-30');
     }
 
+        public function test_lists_every_active_space_with_its_totals(): void
+    {
+        $this->makeSpace(['name' => 'Sala 102']);
+        $this->booking($this->space, '2026-11-10', '10:00', '12:00');
+
+        $data = $this->metrics('?from=2026-11-09&to=2026-11-15', $this->gestor, Profile::GESTOR)
+            ->assertOk()->json('data');
+
+        $this->assertCount(2, $data['spaces']);
+        $bySpace = collect($data['spaces'])->keyBy('name');
+        $this->assertEquals(1, $bySpace['Sala 101']['bookings']);
+        $this->assertEquals(30, $bySpace['Sala 101']['capacity']);
+        $this->assertEquals(0, $bySpace['Sala 102']['bookings']);
+    }
+
     public function test_featured_spaces_are_ranked_by_occupancy(): void
     {
         $other = $this->makeSpace(['name' => 'Sala 102']);

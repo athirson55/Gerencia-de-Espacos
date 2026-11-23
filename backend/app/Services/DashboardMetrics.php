@@ -56,6 +56,18 @@ class DashboardMetrics
             'pending_requests' => $this->countMetric($current['pending'], $previous['pending']),
             'occupancy_by_shift' => $current['shifts'],
             'featured_spaces' => $featured,
+
+                        // Todos os espaços ativos do escopo, com o total do período (gráfico "por espaço")
+            'spaces' => collect($current['by_space'])
+                ->map(fn ($s) => [
+                    'id' => $s['space']->id,
+                    'name' => $s['space']->name,
+                    'capacity' => $s['space']->capacity,
+                    'bookings' => $s['bookings'],
+                    'occupancy_rate' => $s['rate'],
+                ])
+                ->values()
+                ->all(),
         ];
     }
 

@@ -1,5 +1,8 @@
 <script setup>
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
+import * as api from "./api";
+import { toRecord } from "./adapters";
+
 const props = defineProps(["spaces", "records"]);
 const view = ref("Mês");
 const day = ref(new Date().toLocaleDateString("en-CA"));
@@ -26,72 +29,68 @@ const dates = computed(() => {
   }
   return result;
 });
-const periodRecords = computed(() =>
-  props.records.filter((r) => dates.value.includes(r.date)),
-);
-const confirmed = computed(() =>
-  periodRecords.value.filter((r) => r.status === "Confirmada"),
-);
-const occupied = computed(() => {
-  let total = 0;
-  for (const reservation of confirmed.value) {
-    const end = reservation.endSlot || reservation.slot + 1;
-    total += end - reservation.slot;
+
+// ---- números e reservas do período, vindos da API (o gestor vê tudo; o responsável, só os seus espaços)
+const metrics = ref(null);
+const periodRecords = ref([]);
+const loadError = ref("");
+let requestId = 0;
+
+async function load() {
+  const current = ++requestId;
+  const from = dates.value[0];
+  const to = dates.value[dates.value.length - 1];
+  try {
+    const [summary, recent] = await Promise.all([
+      api.dashboardMetrics({ from, to, limit: 3 }),
+      api.recentBookings({ from, to, per_page: 200 }),
+    ]);
+    if (current !== requestId) return; // o usuário já trocou de período
+    metrics.value = summary.data;
+    periodRecords.value = recent.data.map((b) => toRecord(b));
+    loadError.value = "";
+  } catch (e) {
+    if (current === requestId) loadError.value = api.errorMessage(e);
   }
-  return total;
-});
-const rate = computed(() => {
-  const available = props.spaces.length * dates.value.length * 6;
-  if (available === 0) return 0;
-  return Math.round((occupied.value / available) * 100);
-});
+}
+watch(
+  () => dates.value[0] + "|" + dates.value[dates.value.length - 1],
+  load,
+  { immediate: true },
+);
+
+const totalCount = computed(() => metrics.value?.total_bookings?.value ?? 0);
+const pendingCount = computed(() => metrics.value?.pending_requests?.value ?? 0);
+const rate = computed(() => Math.round(metrics.value?.occupancy_rate?.value ?? 0));
+
+function trend(change, unit = "%") {
+  if (change === null || change === undefined) return "";
+  const arrow = change > 0 ? "↑" : change < 0 ? "↓" : "•";
+  return `${arrow} ${Math.abs(change)}${unit} vs. período anterior`;
+}
+
 const totals = computed(() => {
-  const result = [];
-  for (const space of props.spaces) {
-    let total = 0;
-    for (const reservation of confirmed.value) {
-      if (reservation.space === space.id) total++;
-    }
-    result.push({
-      id: space.id,
-      name: space.name,
-      capacity: space.capacity,
-      image: space.image,
-      total,
-    });
-  }
-  return result;
+  const byId = new Map((metrics.value?.spaces ?? []).map((s) => [s.id, s]));
+  return props.spaces.map((space) => ({
+    id: space.id,
+    name: space.name,
+    capacity: space.capacity,
+    image: space.image,
+    total: byId.get(space.id)?.bookings ?? 0,
+  }));
 });
 const periods = computed(() => {
-  const result = [
-    { label: "Manhã", total: 0, color: "#3c8b2c" },
-    { label: "Tarde", total: 0, color: "#287bb8" },
-    { label: "Noite", total: 0, color: "#00877f" },
+  const shifts = metrics.value?.occupancy_by_shift ?? {};
+  return [
+    { label: "Manhã", total: shifts.manha ?? 0, color: "#3c8b2c" },
+    { label: "Tarde", total: shifts.tarde ?? 0, color: "#287bb8" },
+    { label: "Noite", total: shifts.noite ?? 0, color: "#00877f" },
   ];
-  for (const reservation of confirmed.value) {
-    const index = periodIndex(reservation.slot);
-    result[index].total++;
-  }
-  return result;
 });
-function periodIndex(slot) {
-  if (slot < 2) return 0;
-  if (slot < 5) return 1;
-  return 2;
-}
-const ring = computed(() => {
-  const amounts = [0, 0, 0];
-  for (const r of confirmed.value) {
-    for (let slot = r.slot; slot < (r.endSlot || r.slot + 1); slot++) {
-      amounts[periodIndex(slot)]++;
-    }
-  }
-  const capacity = Math.max(1, props.spaces.length * dates.value.length * 6);
-  const morning = (amounts[0] / capacity) * 100;
-  const afternoon = morning + (amounts[1] / capacity) * 100;
-  const night = afternoon + (amounts[2] / capacity) * 100;
-  return `conic-gradient(#3c8b2c 0% ${morning}%, #287bb8 ${morning}% ${afternoon}%, #00877f ${afternoon}% ${night}%, var(--input) ${night}% 100%)`;
-});
+const ring = computed(
+  () =>
+    `conic-gradient(#3c8b2c 0% ${rate.value}%, var(--input) ${rate.value}% 100%)`,
+);
 const padding = computed(() =>
   view.value === "Mês" ? (start.value.getDay() + 6) % 7 : 0,
 );
@@ -99,7 +98,13 @@ const max = computed(() =>
   Math.max(1, ...totals.value.map((s) => Math.max(s.capacity, s.total))),
 );
 const featured = computed(() =>
-  [...totals.value].sort((a, b) => b.total - a.total).slice(0, 3),
+  (metrics.value?.featured_spaces ?? []).map((f) => ({
+    id: f.id,
+    name: f.name,
+    total: f.bookings,
+    rate: f.occupancy_rate,
+    image: props.spaces.find((s) => s.id === f.id)?.image,
+  })),
 );
 function move(amount) {
   const d = new Date(start.value);
@@ -133,28 +138,28 @@ function title(id) {
           @change="day = day || new Date().toLocaleDateString('en-CA')"
       /></label>
     </div>
+    <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
     <div class="kpi-grid">
       <article>
         <small>Espaços cadastrados</small><strong>{{ spaces.length }}</strong>
       </article>
       <article>
-        <small>Total de reservas</small
-        ><strong>{{ periodRecords.length }}</strong>
+        <small>Total de reservas</small><strong>{{ totalCount }}</strong
+        ><small>{{ trend(metrics?.total_bookings?.change_percent) }}</small>
       </article>
       <article>
-        <small>Taxa de ocupação</small><strong>{{ rate }}%</strong>
+        <small>Taxa de ocupação</small><strong>{{ rate }}%</strong
+        ><small>{{ trend(metrics?.occupancy_rate?.change_points, " p.p.") }}</small>
       </article>
       <article>
-        <small>Pendentes</small
-        ><strong>{{
-          periodRecords.filter((r) => r.status === "Pendente").length
-        }}</strong>
+        <small>Pendentes</small><strong>{{ pendingCount }}</strong
+        ><small>{{ trend(metrics?.pending_requests?.change_percent) }}</small>
       </article>
     </div>
     <div class="chart-grid">
       <section class="management-panel">
         <h3>Utilização geral por espaço</h3>
-        <p>Reservas confirmadas × capacidade de pessoas</p>
+        <p>Reservas no período × capacidade de pessoas</p>
         <div class="chart-legend">
           <span>🟩 Reservas</span><span>🟦 Capacidade</span>
         </div>
@@ -188,7 +193,7 @@ function title(id) {
             <strong>{{ rate }}%</strong><small>Ocupação total</small>
           </div>
         </div>
-        <p>Blocos confirmados / blocos disponíveis no período (08h–20h).</p>
+        <p>Horas reservadas / horas em que os espaços funcionam no período.</p>
         <div v-for="p in periods" :key="p.label" class="period-row">
           <span
             ><i
@@ -198,7 +203,7 @@ function title(id) {
               }"
             ></i
             >{{ p.label }}</span
-          ><strong>{{ p.total }} reservas</strong>
+          ><strong>{{ p.total }}%</strong>
         </div>
       </section>
       <section class="management-panel">
@@ -207,7 +212,7 @@ function title(id) {
           <img :src="s.image" :alt="s.name" />
           <div>
             <strong>{{ s.name }}</strong>
-            <p>{{ s.total }} reservas confirmadas</p>
+            <p>{{ s.total }} reservas · {{ s.rate }}% de ocupação</p>
           </div>
         </div>
       </section>
@@ -258,7 +263,7 @@ function title(id) {
             class="agenda-event"
           >
             <strong>{{ title(r.space) }}</strong><span
-              >{{ 8 + r.slot * 2 }}h · {{ r.status }}</span
+              >{{ r.startTime }} · {{ r.status }}</span
             ><small>{{ r.activity }}</small>
           </div>
         </article>
