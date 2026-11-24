@@ -109,6 +109,7 @@ export const recentBookings = (params) => get("/reservas/recentes", params); // 
 
 // ---------- Dashboard ----------
 export const dashboardMetrics = (params) => get("/dashboard/metricas", params);
+export const dashboardRealtime = () => get("/dashboard/agora");
 
 // ---------- Notificações ----------
 export const notifications = (params) => get("/notificacoes", params);

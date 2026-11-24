@@ -1,11 +1,88 @@
 <script setup>
-import { ref, computed, watch } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import * as api from "./api";
 import { toRecord } from "./adapters";
 
 const props = defineProps(["spaces", "records"]);
+
+// ---- agora (tempo real): atualizado a cada 30 segundos
+const live = ref(null);
+const liveError = ref("");
+let liveTimer = null;
+
+async function loadLive() {
+  try {
+    const response = await api.dashboardRealtime();
+    live.value = response.data;
+    liveError.value = "";
+  } catch (e) {
+    liveError.value = api.errorMessage(e);
+  }
+}
+onMounted(() => {
+  loadLive();
+  liveTimer = setInterval(loadLive, 30000);
+});
+onUnmounted(() => clearInterval(liveTimer));
+
+const snapshot = computed(
+  () =>
+    live.value ?? {
+      people_now: 0,
+      capacity_total: 0,
+      occupancy_rate: 0,
+      spaces_total: 0,
+      spaces_in_use: 0,
+      pending_requests: 0,
+      spaces: [],
+    },
+);
+const rate = computed(() => Math.round(snapshot.value.occupancy_rate));
+const spacesFree = computed(
+  () => snapshot.value.spaces_total - snapshot.value.spaces_in_use,
+);
+const updatedAt = computed(() =>
+  live.value
+    ? new Date(live.value.as_of).toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "—",
+);
+const inUse = computed(() => snapshot.value.spaces.filter((s) => s.in_use));
+const nextUp = computed(() =>
+  snapshot.value.spaces
+    .filter((s) => s.next)
+    .sort((a, b) =>
+      (a.next.date + a.next.start_time).localeCompare(
+        b.next.date + b.next.start_time,
+      ),
+    )
+    .slice(0, 3),
+);
+const max = computed(() =>
+  Math.max(1, ...snapshot.value.spaces.map((s) => s.capacity)),
+);
+const ring = computed(
+  () =>
+    `conic-gradient(#3c8b2c 0% ${rate.value}%, var(--input) ${rate.value}% 100%)`,
+);
+
+const today = () => new Date().toLocaleDateString("en-CA");
+function imageOf(id) {
+  return props.spaces.find((s) => s.id === id)?.image;
+}
+function whenLabel(next) {
+  const day =
+    next.date === today()
+      ? "Hoje"
+      : next.date.split("-").reverse().slice(0, 2).join("/");
+  return `${day} · ${next.start_time}`;
+}
+
+// ---- reservas do período (calendário Mês/Semana/Dia)
 const view = ref("Mês");
-const day = ref(new Date().toLocaleDateString("en-CA"));
+const day = ref(today());
 const start = computed(() => {
   const d = new Date(day.value + "T12:00:00");
   if (view.value === "Mês") d.setDate(1);
@@ -29,83 +106,33 @@ const dates = computed(() => {
   }
   return result;
 });
+const padding = computed(() =>
+  view.value === "Mês" ? (start.value.getDay() + 6) % 7 : 0,
+);
 
-// ---- números e reservas do período, vindos da API (o gestor vê tudo; o responsável, só os seus espaços)
-const metrics = ref(null);
 const periodRecords = ref([]);
-const loadError = ref("");
+const periodError = ref("");
 let requestId = 0;
 
-async function load() {
+async function loadPeriod() {
   const current = ++requestId;
   const from = dates.value[0];
   const to = dates.value[dates.value.length - 1];
   try {
-    const [summary, recent] = await Promise.all([
-      api.dashboardMetrics({ from, to, limit: 3 }),
-      api.recentBookings({ from, to, per_page: 200 }),
-    ]);
+    const recent = await api.recentBookings({ from, to, per_page: 200 });
     if (current !== requestId) return; // o usuário já trocou de período
-    metrics.value = summary.data;
     periodRecords.value = recent.data.map((b) => toRecord(b));
-    loadError.value = "";
+    periodError.value = "";
   } catch (e) {
-    if (current === requestId) loadError.value = api.errorMessage(e);
+    if (current === requestId) periodError.value = api.errorMessage(e);
   }
 }
 watch(
   () => dates.value[0] + "|" + dates.value[dates.value.length - 1],
-  load,
+  loadPeriod,
   { immediate: true },
 );
 
-const totalCount = computed(() => metrics.value?.total_bookings?.value ?? 0);
-const pendingCount = computed(() => metrics.value?.pending_requests?.value ?? 0);
-const rate = computed(() => Math.round(metrics.value?.occupancy_rate?.value ?? 0));
-
-function trend(change, unit = "%") {
-  if (change === null || change === undefined) return "";
-  const arrow = change > 0 ? "↑" : change < 0 ? "↓" : "•";
-  return `${arrow} ${Math.abs(change)}${unit} vs. período anterior`;
-}
-
-const totals = computed(() => {
-  const byId = new Map((metrics.value?.spaces ?? []).map((s) => [s.id, s]));
-  return props.spaces.map((space) => ({
-    id: space.id,
-    name: space.name,
-    capacity: space.capacity,
-    image: space.image,
-    total: byId.get(space.id)?.bookings ?? 0,
-  }));
-});
-const periods = computed(() => {
-  const shifts = metrics.value?.occupancy_by_shift ?? {};
-  return [
-    { label: "Manhã", total: shifts.manha ?? 0, color: "#3c8b2c" },
-    { label: "Tarde", total: shifts.tarde ?? 0, color: "#287bb8" },
-    { label: "Noite", total: shifts.noite ?? 0, color: "#00877f" },
-  ];
-});
-const ring = computed(
-  () =>
-    `conic-gradient(#3c8b2c 0% ${rate.value}%, var(--input) ${rate.value}% 100%)`,
-);
-const padding = computed(() =>
-  view.value === "Mês" ? (start.value.getDay() + 6) % 7 : 0,
-);
-const max = computed(() =>
-  Math.max(1, ...totals.value.map((s) => Math.max(s.capacity, s.total))),
-);
-const featured = computed(() =>
-  (metrics.value?.featured_spaces ?? []).map((f) => ({
-    id: f.id,
-    name: f.name,
-    total: f.bookings,
-    rate: f.occupancy_rate,
-    image: props.spaces.find((s) => s.id === f.id)?.image,
-  })),
-);
 function move(amount) {
   const d = new Date(start.value);
   if (view.value === "Mês") d.setMonth(d.getMonth() + amount);
@@ -126,100 +153,124 @@ function title(id) {
   <section class="web-dashboard" aria-label="Dashboard de reservas">
     <div class="section-title">
       <div>
-        <span class="eyebrow">ACOMPANHAMENTO DOS ESPAÇOS</span>
+        <span class="eyebrow">ACOMPANHAMENTO EM TEMPO REAL</span>
         <h2>Painel de utilização</h2>
+        <small>Atualizado às {{ updatedAt }}</small>
       </div>
-      <label
-        >Período
-        <input
-          type="date"
-          v-model="day"
-          aria-label="Período dos indicadores"
-          @change="day = day || new Date().toLocaleDateString('en-CA')"
-      /></label>
+      <button class="secondary" @click="loadLive">Atualizar agora</button>
     </div>
-    <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
+    <p v-if="liveError" class="error" role="alert">{{ liveError }}</p>
     <div class="kpi-grid">
       <article>
-        <small>Espaços cadastrados</small><strong>{{ spaces.length }}</strong>
+        <small>Espaços em uso agora</small
+        ><strong
+          >{{ snapshot.spaces_in_use }}
+          <em>de {{ snapshot.spaces_total }}</em></strong
+        >
       </article>
       <article>
-        <small>Total de reservas</small><strong>{{ totalCount }}</strong
-        ><small>{{ trend(metrics?.total_bookings?.change_percent) }}</small>
+        <small>Pessoas previstas agora</small
+        ><strong>{{ snapshot.people_now }}</strong
+        ><small>de {{ snapshot.capacity_total }} lugares</small>
       </article>
       <article>
-        <small>Taxa de ocupação</small><strong>{{ rate }}%</strong
-        ><small>{{ trend(metrics?.occupancy_rate?.change_points, " p.p.") }}</small>
+        <small>Ocupação agora</small><strong>{{ rate }}%</strong>
       </article>
       <article>
-        <small>Pendentes</small><strong>{{ pendingCount }}</strong
-        ><small>{{ trend(metrics?.pending_requests?.change_percent) }}</small>
+        <small>Solicitações pendentes</small
+        ><strong>{{ snapshot.pending_requests }}</strong>
       </article>
     </div>
     <div class="chart-grid">
       <section class="management-panel">
-        <h3>Utilização geral por espaço</h3>
-        <p>Reservas no período × capacidade de pessoas</p>
+        <h3>Pessoas por espaço agora</h3>
+        <p>Pessoas previstas na reserva em andamento × capacidade do espaço</p>
         <div class="chart-legend">
-          <span>🟩 Reservas</span><span>🟦 Capacidade</span>
+          <span>🟩 Pessoas agora</span><span>🟦 Capacidade</span>
         </div>
-        <div v-for="s in totals" :key="s.id" class="bar-row">
+        <div v-for="s in snapshot.spaces" :key="s.id" class="bar-row">
           <strong>{{ s.name }}</strong>
           <div
             role="img"
-            :aria-label="`${s.name}: ${s.total} reservas e capacidade de ${s.capacity} pessoas`"
+            :aria-label="`${s.name}: ${s.people_now} de ${s.capacity} pessoas agora`"
           >
             <div
               class="bar green-bar"
-              :style="{ width: (s.total / max) * 100 + '%' }"
+              :style="{ width: (s.people_now / max) * 100 + '%' }"
             ></div>
             <div
               class="bar blue-bar"
               :style="{ width: (s.capacity / max) * 100 + '%' }"
             ></div>
           </div>
-          <small>{{ s.total }} / {{ s.capacity }}</small>
+          <small>{{ s.people_now }} / {{ s.capacity }}</small>
         </div>
+        <p v-if="!snapshot.spaces.length">Nenhum espaço cadastrado.</p>
       </section>
       <section class="management-panel">
-        <h3>Ocupação por período</h3>
+        <h3>Ocupação agora</h3>
         <div
           class="donut"
           role="img"
-          :aria-label="`Ocupação total: ${rate}%`"
+          :aria-label="`Ocupação agora: ${rate}%`"
           :style="{ background: ring }"
         >
           <div>
-            <strong>{{ rate }}%</strong><small>Ocupação total</small>
+            <strong>{{ rate }}%</strong><small>Ocupação agora</small>
           </div>
         </div>
-        <p>Horas reservadas / horas em que os espaços funcionam no período.</p>
-        <div v-for="p in periods" :key="p.label" class="period-row">
+        <p>
+          Pessoas previstas nas reservas em andamento / capacidade total dos
+          espaços.
+        </p>
+        <div class="period-row">
           <span
-            ><i
-              class="period-dot"
-              :style="{
-                background: p.color,
-              }"
-            ></i
-            >{{ p.label }}</span
-          ><strong>{{ p.total }}%</strong>
+            ><i class="period-dot" style="background: #3c8b2c"></i>Espaços em
+            uso</span
+          ><strong>{{ snapshot.spaces_in_use }}</strong>
+        </div>
+        <div class="period-row">
+          <span
+            ><i class="period-dot" style="background: #287bb8"></i>Espaços
+            livres</span
+          ><strong>{{ spacesFree }}</strong>
+        </div>
+        <div class="period-row">
+          <span
+            ><i class="period-dot" style="background: #00877f"></i>Pessoas
+            previstas</span
+          ><strong>{{ snapshot.people_now }} / {{ snapshot.capacity_total }}</strong>
         </div>
       </section>
       <section class="management-panel">
-        <h3>Espaços em destaque</h3>
-        <div v-for="s in featured" :key="s.id" class="highlight-row">
-          <img :src="s.image" :alt="s.name" />
+        <h3>Em uso agora</h3>
+        <div v-for="s in inUse" :key="s.id" class="highlight-row">
+          <img :src="imageOf(s.id)" :alt="s.name" />
           <div>
             <strong>{{ s.name }}</strong>
-            <p>{{ s.total }} reservas · {{ s.rate }}% de ocupação</p>
+            <p>{{ s.current.activity }} · até {{ s.current.end_time }}</p>
+            <p>
+              {{ s.people_now }} de {{ s.capacity }} pessoas ({{
+                s.occupancy_rate
+              }}%)
+            </p>
+          </div>
+        </div>
+        <p v-if="!inUse.length">Nenhum espaço em uso neste momento.</p>
+        <h3 v-if="nextUp.length">Próximas reservas</h3>
+        <div v-for="s in nextUp" :key="'next-' + s.id" class="highlight-row">
+          <img :src="imageOf(s.id)" :alt="s.name" />
+          <div>
+            <strong>{{ s.name }}</strong>
+            <p>{{ whenLabel(s.next) }} · {{ s.next.activity }}</p>
+            <p>{{ s.next.attendees ?? "—" }} pessoas previstas</p>
           </div>
         </div>
       </section>
     </div>
     <section class="management-panel">
       <div class="section-title">
-        <h2>Reservas recentes</h2>
+        <h2>Reservas do período</h2>
         <div class="tabs">
           <button
             v-for="mode in ['Mês', 'Semana', 'Dia']"
@@ -232,6 +283,7 @@ function title(id) {
           </button>
         </div>
       </div>
+      <p v-if="periodError" class="error" role="alert">{{ periodError }}</p>
       <div class="agenda-controls">
         <button
           class="secondary"
@@ -249,6 +301,14 @@ function title(id) {
           →
         </button>
       </div>
+      <label
+        >Data de referência
+        <input
+          type="date"
+          v-model="day"
+          aria-label="Data de referência do calendário"
+          @change="day = day || new Date().toLocaleDateString('en-CA')"
+      /></label>
       <div class="month-agenda" :class="{ 'single-day': view === 'Dia' }">
         <article
           v-for="n in padding"
@@ -262,8 +322,8 @@ function title(id) {
             :key="r.id"
             class="agenda-event"
           >
-            <strong>{{ title(r.space) }}</strong><span
-              >{{ r.startTime }} · {{ r.status }}</span
+            <strong>{{ title(r.space) }}</strong
+            ><span>{{ r.startTime }} · {{ r.status }}</span
             ><small>{{ r.activity }}</small>
           </div>
         </article>

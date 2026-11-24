@@ -75,6 +75,7 @@ export function toRecord(b, fallbackOwner = "") {
     endTime: end,
     owner: b.user?.name ?? fallbackOwner,
     activity: b.activity,
+    attendees: b.attendees ?? null,
     notes: b.notes ?? "",
     status: STATUS_LABEL[b.status] ?? b.status,
   };

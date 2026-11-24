@@ -418,7 +418,15 @@ async function requestBooking() {
     showResult(bookingMessage.value, true);
     return;
   }
+
+  if (!Number.isInteger(Number(attendees.value)) || Number(attendees.value) < 1) {
+    bookingMessage.value = "Informe quantas pessoas vão usar o espaço.";
+    showResult(bookingMessage.value, true);
+    return;
+  }
+
   const hour = (slot) => String(8 + slot * 2).padStart(2, "0") + ":00";
+  
   try {
     const response = await api.createBooking({
       space_id: current.value.id,
@@ -426,10 +434,12 @@ async function requestBooking() {
       start_time: hour(selectedSlot.value),
       end_time: hour(endSlot.value),
       activity: activity.value.trim(),
+      attendees: Number(attendees.value),
       notes: notes.value.trim() || null,
     });
     selectedSlot.value = null;
     activity.value = "";
+    attendees.value = null;
     notes.value = "";
     bookingMessage.value =
       response.data.status === "pendente"
@@ -473,6 +483,7 @@ async function exportReport() {
 }
 
 const notes = ref("");
+const attendees = ref(null);
 const endSlot = ref(1);
 const reservationTab = ref("Ativas");
 const resultMessage = ref("");
@@ -1206,6 +1217,14 @@ onMounted(async () => {
                   maxlength="120"
                   placeholder="Ex.: Reunião de estudos" /></label
               ><label
+                >Quantidade de pessoas<input
+                  type="number"
+                  v-model.number="attendees"
+                  required
+                  min="1"
+                  :max="current.capacity"
+                  placeholder="Ex.: 25" /></label
+              ><label
                 >Observações (opcional)<textarea
                   v-model="notes"
                   maxlength="500"
@@ -1405,7 +1424,16 @@ onMounted(async () => {
                     placeholder="Ex.: Reunião de estudos"
                     required
                     maxlength="120"
-                  /><button class="primary" type="submit">
+                  /><label for="attendees">Quantidade de pessoas</label
+                ><input
+                  id="attendees"
+                  type="number"
+                  v-model.number="attendees"
+                  min="1"
+                  :max="current.capacity"
+                  placeholder="Ex.: 25"
+                  required
+                /><button class="primary" type="submit">
                     Solicitar reserva <ArrowRight size="16" />
                   </button>
                 </form>
@@ -1518,6 +1546,7 @@ onMounted(async () => {
                     :alt="spaceName(r.space)"
                   />
                   <h3>{{ r.activity }}</h3>
+                  <p v-if="r.attendees">Pessoas previstas: {{ r.attendees }}</p>
                   <p v-if="r.notes">Observações: {{ r.notes }}</p>
                   <p>
                     {{ spaceName(r.space) }} · {{ shortDate(r.date) }} ·
