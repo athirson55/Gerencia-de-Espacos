@@ -25,6 +25,7 @@ class BookingService
             // Trava a linha do espaço: pedidos simultâneos para o mesmo espaço entram em fila.
             $space = $this->lockSpace((int) $data['space_id']);
 
+            $this->assertCapacity($space, (int) $data['attendees']);
             $this->assertSpaceRules($space, $data);
             $this->assertNoConflict($space, $data);
 
@@ -35,6 +36,7 @@ class BookingService
                 'start_time' => $data['start_time'],
                 'end_time' => $data['end_time'],
                 'activity' => $data['activity'],
+                'attendees' => $data['attendees'],
                 'notes' => $data['notes'] ?? null,
                 'status' => $space->requires_approval
                     ? BookingStatus::Pendente
@@ -72,6 +74,10 @@ class BookingService
                 $this->fail('status', 'Esta reserva não pode mais ser alterada.');
             }
 
+            if (array_key_exists('attendees', $data)) {
+                $this->assertCapacity($space, (int) $data['attendees']);
+            }
+
             $current = [
                 'date' => $booking->date->toDateString(),
                 'start_time' => substr((string) $booking->start_time, 0, 5),
@@ -92,7 +98,7 @@ class BookingService
                 $booking->reminded_at = null;
             }
 
-            $booking->fill($schedule + Arr::only($data, ['activity', 'notes']));
+            $booking->fill($schedule + Arr::only($data, ['activity', 'notes', 'attendees']));
 
             // Mudou data/horário em espaço com aprovação: precisa ser aprovada de novo
             if ($scheduleChanged && $space->requires_approval) {
@@ -255,6 +261,14 @@ class BookingService
 
         if (($end - $start) > $space->max_duration_hours * 60) {
             $this->fail('end_time', "A reserva pode durar no máximo {$space->max_duration_hours} hora(s).");
+        }
+    }
+
+    /** O número de pessoas não pode passar da capacidade do espaço. */
+    private function assertCapacity(Space $space, int $attendees): void
+    {
+        if ($attendees > $space->capacity) {
+            $this->fail('attendees', "Este espaço comporta no máximo {$space->capacity} pessoas.");
         }
     }
 

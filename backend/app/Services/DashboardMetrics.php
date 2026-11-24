@@ -71,6 +71,104 @@ class DashboardMetrics
         ];
     }
 
+    /**
+     * Acompanhamento em tempo real: quantas pessoas estão previstas em cada espaço agora.
+     * Em uso = reserva confirmada (ou em andamento) de hoje, que já começou e ainda não terminou.
+     * Reserva pendente ainda não foi aprovada e não conta como ocupação.
+     *
+     * @param int|null $responsibleId null = todos os espaços (gestor); id = só os espaços desse responsável
+     */
+    public function realtime(?int $responsibleId): array
+    {
+        $now = now()->toImmutable();
+        $today = $now->toDateString();
+        $time = $now->format('H:i');
+
+        $spaces = Space::query()
+            ->where('is_active', true)
+            ->when($responsibleId, fn ($q, $id) => $q->where('responsible_id', $id))
+            ->orderBy('name')
+            ->get();
+
+        $ids = $spaces->pluck('id');
+
+        $inProgress = Booking::query()
+            ->whereIn('space_id', $ids)
+            ->whereIn('status', [BookingStatus::Confirmada, BookingStatus::EmAndamento])
+            ->whereDate('date', $today)
+            ->where('start_time', '<=', $time)
+            ->where('end_time', '>', $time)
+            ->get()
+            ->keyBy('space_id');
+
+        // Próxima reserva confirmada de cada espaço (nos próximos 60 dias)
+        $upcoming = Booking::query()
+            ->whereIn('space_id', $ids)
+            ->where('status', BookingStatus::Confirmada)
+            ->whereDate('date', '<=', $now->addDays(60)->toDateString())
+            ->where(function ($q) use ($today, $time) {
+                $q->whereDate('date', '>', $today)
+                    ->orWhere(function ($q) use ($today, $time) {
+                        $q->whereDate('date', $today)->where('start_time', '>', $time);
+                    });
+            })
+            ->orderBy('date')
+            ->orderBy('start_time')
+            ->get()
+            ->unique('space_id')
+            ->keyBy('space_id');
+
+        $pending = Booking::query()
+            ->whereIn('space_id', $ids)
+            ->where('status', BookingStatus::Pendente)
+            ->whereDate('date', '>=', $today)
+            ->count();
+
+        $rows = $spaces->map(function (Space $space) use ($inProgress, $upcoming) {
+            $current = $inProgress->get($space->id);
+            $next = $upcoming->get($space->id);
+            $people = (int) ($current?->attendees ?? 0);
+
+            return [
+                'id' => $space->id,
+                'name' => $space->name,
+                'category' => $space->category->value,
+                'capacity' => $space->capacity,
+                'in_use' => $current !== null,
+                'people_now' => $people,
+                'occupancy_rate' => $this->rate($people, $space->capacity),
+                'current' => $current ? $this->slot($current) : null,
+                'next' => $next ? $this->slot($next) : null,
+            ];
+        })->values();
+
+        $people = (int) $rows->sum('people_now');
+        $capacity = (int) $rows->sum('capacity');
+
+        return [
+            'as_of' => $now->toIso8601String(),
+            'people_now' => $people,
+            'capacity_total' => $capacity,
+            'occupancy_rate' => $this->rate($people, $capacity),
+            'spaces_total' => $rows->count(),
+            'spaces_in_use' => $rows->where('in_use', true)->count(),
+            'pending_requests' => $pending,
+            'spaces' => $rows->all(),
+        ];
+    }
+
+    private function slot(Booking $booking): array
+    {
+        return [
+            'booking_id' => $booking->id,
+            'date' => $booking->date->toDateString(),
+            'start_time' => substr((string) $booking->start_time, 0, 5),
+            'end_time' => substr((string) $booking->end_time, 0, 5),
+            'activity' => $booking->activity,
+            'attendees' => $booking->attendees,
+        ];
+    }
+
         /** Ocupação de cada espaço ativo no período (usado pelos relatórios). */
     public function spaceOccupancy(?int $responsibleId, CarbonImmutable $from, CarbonImmutable $to): array
     {

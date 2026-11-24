@@ -206,7 +206,7 @@ class SpaceApiTest extends TestCase
         Booking::create([
             'space_id' => $busy->id, 'user_id' => $this->responsavel->id,
             'date' => now()->addDays(3)->toDateString(), 'start_time' => '09:00', 'end_time' => '11:00',
-            'activity' => 'Aula', 'status' => BookingStatus::Confirmada,
+            'activity' => 'Aula', 'attendees' => 10, 'status' => BookingStatus::Confirmada,
         ]);
 
         $this->deleteJson("/api/espacos/{$busy->id}", [], $headers)->assertStatus(409);

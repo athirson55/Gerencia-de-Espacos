@@ -69,7 +69,7 @@ class SpaceAvailabilityTest extends TestCase
     {
         Booking::create([
             'space_id' => $space->id, 'user_id' => $this->owner->id, 'date' => $date,
-            'start_time' => $start, 'end_time' => $end, 'activity' => 'Aula', 'status' => $status,
+            'start_time' => $start, 'end_time' => $end, 'activity' => 'Aula', 'attendees' => 10, 'status' => $status,
         ]);
     }
 

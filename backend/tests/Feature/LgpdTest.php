@@ -73,7 +73,7 @@ class LgpdTest extends TestCase
     {
         return Booking::create([
             'space_id' => $this->space->id, 'user_id' => $user->id, 'date' => $date,
-            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Aula',
+            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Aula', 'attendees' => 10,
             'notes' => $notes, 'status' => $status,
         ]);
     }

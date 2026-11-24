@@ -69,7 +69,7 @@ class BookingApiTest extends TestCase
     {
         return $override + [
             'space_id' => $space->id, 'date' => '2026-11-10',
-            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Reunião de estudos',
+            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Reunião de estudos', 'attendees' => 10,
         ];
     }
 
@@ -82,7 +82,7 @@ class BookingApiTest extends TestCase
     {
         return Booking::create([
             'space_id' => $space->id, 'user_id' => ($user ?? $this->owner)->id, 'date' => $date,
-            'start_time' => $start, 'end_time' => $end, 'activity' => 'Aula', 'status' => $status,
+            'start_time' => $start, 'end_time' => $end, 'activity' => 'Aula', 'attendees' => 10, 'status' => $status,
         ]);
     }
 

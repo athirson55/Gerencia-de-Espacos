@@ -79,7 +79,7 @@ class ReportTest extends TestCase
     {
         return Booking::create($extra + [
             'space_id' => $space->id, 'user_id' => $this->volunteer->id, 'date' => $date,
-            'start_time' => $start, 'end_time' => $end, 'activity' => 'Aula', 'status' => $status,
+            'start_time' => $start, 'end_time' => $end, 'activity' => 'Aula', 'attendees' => 10, 'status' => $status,
         ]);
     }
 
@@ -210,7 +210,7 @@ class ReportTest extends TestCase
     public function test_bookings_csv_is_safe_formatted_and_audited(): void
     {
         $this->booking($this->spaceA, '2026-11-10', '09:00', '10:30', BookingStatus::Confirmada, [
-            'activity' => '=HYPERLINK("http://malicioso.test")',
+            'activity' => '=HYPERLINK("http://malicioso.test")', 'attendees' => 10,
             'notes' => 'meu telefone 81 99999-0000',
         ]);
         $this->booking($this->spaceA, '2026-11-11', '14:00', '16:00', BookingStatus::Pendente, ['activity' => 'Aula normal']);

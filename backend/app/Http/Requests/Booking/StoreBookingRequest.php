@@ -20,6 +20,7 @@ class StoreBookingRequest extends FormRequest
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'activity' => ['required', 'string', 'max:255'],   // "Finalidade / Atividade" da tela
+            'attendees' => ['required', 'integer', 'min:1'],     // pessoas previstas
             'notes' => ['nullable', 'string', 'max:1000'],     // "Observações (opcional)"
         ];
     }
@@ -37,6 +38,9 @@ class StoreBookingRequest extends FormRequest
             'end_time.date_format' => 'Horário inválido. Use o formato HH:MM.',
             'end_time.after' => 'O horário de término deve ser depois do início.',
             'activity.required' => 'Informe a finalidade da reserva.',
+            'attendees.required' => 'Informe quantas pessoas vão usar o espaço.',
+            'attendees.integer' => 'A quantidade de pessoas deve ser um número inteiro.',
+            'attendees.min' => 'A quantidade de pessoas deve ser de pelo menos 1.',
         ];
     }
 }

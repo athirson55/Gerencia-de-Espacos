@@ -76,7 +76,7 @@ class DashboardMetricsTest extends TestCase
     {
         return Booking::create([
             'space_id' => $space->id, 'user_id' => $this->volunteer->id, 'date' => $date,
-            'start_time' => $start, 'end_time' => $end, 'activity' => 'Aula', 'status' => $status,
+            'start_time' => $start, 'end_time' => $end, 'activity' => 'Aula', 'attendees' => 10, 'status' => $status,
         ]);
     }
 

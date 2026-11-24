@@ -78,7 +78,7 @@ class BookingManagementTest extends TestCase
         return Booking::create($override + [
             'space_id' => $this->space->id, 'user_id' => $this->volunteer->id,
             'date' => '2026-11-10', 'start_time' => '10:00', 'end_time' => '12:00',
-            'activity' => 'Aula', 'status' => BookingStatus::Confirmada,
+            'activity' => 'Aula', 'attendees' => 10, 'status' => BookingStatus::Confirmada,
         ]);
     }
 
@@ -147,7 +147,7 @@ class BookingManagementTest extends TestCase
         // Hoje às 14h: já viola a antecedência mínima, mas existe e ainda não começou
         $booking = $this->booking(['date' => '2026-11-09', 'start_time' => '14:00', 'end_time' => '15:00']);
 
-        $this->patchBooking($booking, ['activity' => 'Novo título', 'notes' => null])
+        $this->patchBooking($booking, ['activity' => 'Novo título', 'attendees' => 10, 'notes' => null])
             ->assertOk()
             ->assertJsonPath('data.activity', 'Novo título');
     }
@@ -225,7 +225,7 @@ class BookingManagementTest extends TestCase
 
         $this->postJson('/api/reservas', [
             'space_id' => $this->space->id, 'date' => '2026-11-10',
-            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Outra turma',
+            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Outra turma', 'attendees' => 10,
         ], $this->tokenFor($this->other, Profile::VOLUNTARIO))->assertCreated();
     }
 

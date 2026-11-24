@@ -24,6 +24,7 @@ class BookingResource extends JsonResource
             'start_time' => substr((string) $this->start_time, 0, 5),
             'end_time' => substr((string) $this->end_time, 0, 5),
             'activity' => $this->activity,
+            'attendees' => $this->attendees,
             'notes' => $this->notes,
             'space' => $this->whenLoaded('space', fn () => $this->space ? [
                 'id' => $this->space->id,

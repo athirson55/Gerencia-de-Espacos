@@ -20,6 +20,7 @@ class UpdateBookingRequest extends FormRequest
             'start_time' => ['sometimes', 'required', 'date_format:H:i'],
             'end_time' => ['sometimes', 'required', 'date_format:H:i'],
             'activity' => ['sometimes', 'required', 'string', 'max:255'],
+            'attendees' => ['sometimes', 'required', 'integer', 'min:1'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ];
     }
@@ -32,6 +33,9 @@ class UpdateBookingRequest extends FormRequest
             'start_time.date_format' => 'Horário inválido. Use o formato HH:MM.',
             'end_time.date_format' => 'Horário inválido. Use o formato HH:MM.',
             'activity.required' => 'Informe a finalidade da reserva.',
+            'attendees.required' => 'Informe quantas pessoas vão usar o espaço.',
+            'attendees.integer' => 'A quantidade de pessoas deve ser um número inteiro.',
+            'attendees.min' => 'A quantidade de pessoas deve ser de pelo menos 1.',
         ];
     }
 }   

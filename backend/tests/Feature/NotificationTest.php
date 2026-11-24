@@ -76,7 +76,7 @@ class NotificationTest extends TestCase
         return Booking::create($override + [
             'space_id' => $this->space->id, 'user_id' => $this->volunteer->id,
             'date' => '2026-11-10', 'start_time' => '10:00', 'end_time' => '12:00',
-            'activity' => 'Aula', 'status' => BookingStatus::Confirmada,
+            'activity' => 'Aula', 'attendees' => 10, 'status' => BookingStatus::Confirmada,
         ]);
     }
 
@@ -98,7 +98,7 @@ class NotificationTest extends TestCase
     {
         $this->postJson('/api/reservas', [
             'space_id' => $this->space->id, 'date' => '2026-11-10',
-            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Aula',
+            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Aula', 'attendees' => 10,
         ], $this->tokenFor($this->volunteer, Profile::VOLUNTARIO))->assertCreated();
 
         $this->assertSame(1, $this->volunteer->notifications()->count());
@@ -114,7 +114,7 @@ class NotificationTest extends TestCase
 
         $this->postJson('/api/reservas', [
             'space_id' => $space->id, 'date' => '2026-11-10',
-            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Palestra',
+            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Palestra', 'attendees' => 10,
         ], $this->tokenFor($this->volunteer, Profile::VOLUNTARIO))->assertCreated();
 
         $this->assertSame('pendente', $this->volunteer->notifications()->first()->data['type']);
@@ -126,7 +126,7 @@ class NotificationTest extends TestCase
 
         $this->postJson('/api/reservas', [
             'space_id' => $space->id, 'date' => '2026-11-10',
-            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Palestra',
+            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Palestra', 'attendees' => 10,
         ], $this->tokenFor($this->volunteer, Profile::VOLUNTARIO))->assertCreated();
 
         $this->assertSame(1, $this->volunteer->notifications()->count());
@@ -144,7 +144,7 @@ class NotificationTest extends TestCase
 
         $this->postJson('/api/reservas', [
             'space_id' => $space->id, 'date' => '2026-11-10',
-            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Reunião',
+            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Reunião', 'attendees' => 10,
         ], $this->tokenFor($this->owner, Profile::RESPONSAVEL))->assertCreated();
 
         $this->assertSame(1, $this->owner->notifications()->count());

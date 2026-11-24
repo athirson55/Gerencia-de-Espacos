@@ -74,7 +74,7 @@ class BookingReviewTest extends TestCase
         return Booking::create($override + [
             'space_id' => $this->space->id, 'user_id' => $this->volunteer->id,
             'date' => '2026-11-10', 'start_time' => '10:00', 'end_time' => '12:00',
-            'activity' => 'Palestra', 'status' => BookingStatus::Pendente,
+            'activity' => 'Palestra', 'attendees' => 10, 'status' => BookingStatus::Pendente,
         ]);
     }
 
@@ -132,7 +132,7 @@ class BookingReviewTest extends TestCase
         // O horário voltou a ficar livre para outra pessoa
         $this->postJson('/api/reservas', [
             'space_id' => $this->space->id, 'date' => '2026-11-10',
-            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Outro grupo',
+            'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Outro grupo', 'attendees' => 10,
         ], $this->tokenFor($this->other, Profile::VOLUNTARIO))->assertCreated();
     }
 

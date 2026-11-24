@@ -73,7 +73,7 @@ class QueryPerformanceTest extends TestCase
             Booking::create([
                 'space_id' => $space->id, 'user_id' => $this->volunteer->id,
                 'date' => '2026-11-'.str_pad((string) (10 + ($n % 15)), 2, '0', STR_PAD_LEFT),
-                'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Aula',
+                'start_time' => '10:00', 'end_time' => '12:00', 'activity' => 'Aula', 'attendees' => 10,
                 'status' => BookingStatus::Confirmada,
             ]);
 
@@ -111,6 +111,7 @@ class QueryPerformanceTest extends TestCase
             ['/api/espacos', $this->volunteer, Profile::VOLUNTARIO],
             ['/api/reservas/recentes', $this->gestor, Profile::GESTOR],
             ['/api/dashboard/metricas', $this->gestor, Profile::GESTOR],
+            ['/api/dashboard/agora', $this->gestor, Profile::GESTOR],
             ['/api/relatorios/reservas?from=2026-11-01&to=2026-11-30', $this->gestor, Profile::GESTOR],
             ['/api/relatorios/ocupacao?from=2026-11-01&to=2026-11-30', $this->gestor, Profile::GESTOR],
         ];

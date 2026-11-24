@@ -47,7 +47,7 @@ class SecurityTest extends TestCase
         $this->booking = Booking::create([
             'space_id' => $this->space->id, 'user_id' => $this->users[Profile::VOLUNTARIO]->id,
             'date' => '2026-11-10', 'start_time' => '10:00', 'end_time' => '12:00',
-            'activity' => 'Aula', 'status' => BookingStatus::Confirmada,
+            'activity' => 'Aula', 'attendees' => 10, 'status' => BookingStatus::Confirmada,
         ]);
     }
 
@@ -98,6 +98,7 @@ class SecurityTest extends TestCase
             ['PATCH', "{$booking}/recusar", [], [Profile::GESTOR => 403, Profile::VOLUNTARIO => 403, Profile::RESPONSAVEL => 422]],
             ['GET', '/api/reservas/recentes', [], $panel],
             ['GET', '/api/dashboard/metricas', [], $panel],
+            ['GET', '/api/dashboard/agora', [], $panel],
             ['GET', '/api/relatorios/reservas', [], $panel],
             ['GET', '/api/relatorios/ocupacao', [], $panel],
             ['GET', '/api/relatorios/reservas/exportar', [], $panel],

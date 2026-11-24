@@ -67,6 +67,9 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
     // Dashboard: gestor vê tudo; responsável, só os seus espaços
     Route::get('dashboard/metricas', [DashboardController::class, 'metrics'])
         ->middleware('profile:gestor,responsavel');
+    
+    Route::get('dashboard/agora', [DashboardController::class, 'realtime'])
+        ->middleware('profile:gestor,responsavel');
 
     // Relatórios: "simulação" em JSON e download em CSV (gestor vê tudo; responsável, só os seus espaços)
     Route::middleware('profile:gestor,responsavel')->prefix('relatorios')->group(function () {

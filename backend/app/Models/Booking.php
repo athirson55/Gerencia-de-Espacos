@@ -11,7 +11,7 @@ class Booking extends Model
 {
     protected $fillable = [
         'space_id', 'user_id', 'date', 'start_time', 'end_time',
-        'activity', 'notes', 'status', 'reviewed_by', 'reviewed_at',
+        'activity', 'attendees', 'notes', 'status', 'reviewed_by', 'reviewed_at',
     ];
 
     protected function casts(): array
@@ -19,6 +19,7 @@ class Booking extends Model
         return [
             'date' => 'date:Y-m-d',
             'status' => BookingStatus::class,
+            'attendees' => 'integer',
             'reviewed_at' => 'datetime',
         ];
     }

@@ -48,4 +48,16 @@ class DashboardController extends Controller
             'data' => $metrics->build($isGestor ? null : $user->id, $from, $to, (int) ($filters['limit'] ?? 3)),
         ]);
     }
+
+        /**
+     * GET /api/dashboard/agora
+     * Acompanhamento em tempo real. Gestor: todos os espaços. Responsável: só os seus.
+     */
+    public function realtime(Request $request, DashboardMetrics $metrics): JsonResponse
+    {
+        $user = $request->user();
+        $isGestor = $user->currentAccessToken()->can(Profile::GESTOR);
+
+        return response()->json(['data' => $metrics->realtime($isGestor ? null : $user->id)]);
+    }
 }

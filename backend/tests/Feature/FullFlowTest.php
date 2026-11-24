@@ -102,7 +102,7 @@ class FullFlowTest extends TestCase
         // 4. Reserva: confirmada na hora (o espaço não exige aprovação)
         $booking = $this->api('POST', '/api/reservas', [
             'space_id' => $spaceId, 'date' => '2026-11-10', 'start_time' => '10:00', 'end_time' => '12:00',
-            'activity' => 'Reunião de estudos',
+            'activity' => 'Reunião de estudos', 'attendees' => 10,
         ], $maria)->assertCreated()->assertJsonPath('data.status', 'confirmada');
         $bookingId = $booking->json('data.id');
 
@@ -112,7 +112,7 @@ class FullFlowTest extends TestCase
 
         $this->api('POST', '/api/reservas', [
             'space_id' => $spaceId, 'date' => '2026-11-10', 'start_time' => '11:00', 'end_time' => '13:00',
-            'activity' => 'Outro grupo',
+            'activity' => 'Outro grupo', 'attendees' => 10,
         ], $joao)->assertStatus(409);
 
         // 6. Notificação para quem reservou; "Minhas reservas" mostra a reserva
@@ -148,7 +148,7 @@ class FullFlowTest extends TestCase
 
         $this->api('POST', '/api/reservas', [
             'space_id' => $spaceId, 'date' => '2026-11-10', 'start_time' => '10:00', 'end_time' => '12:00',
-            'activity' => 'Outro grupo',
+            'activity' => 'Outro grupo', 'attendees' => 10,
         ], $joao)->assertCreated();
 
         // 10. Logout: o token deixa de valer
