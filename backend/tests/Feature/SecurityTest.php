@@ -103,6 +103,8 @@ class SecurityTest extends TestCase
             ['GET', '/api/relatorios/ocupacao', [], $panel],
             ['GET', '/api/relatorios/reservas/exportar', [], $panel],
             ['GET', '/api/relatorios/ocupacao/exportar', [], $panel],
+            ['GET', '/api/usuarios', [], [Profile::GESTOR => 200, Profile::RESPONSAVEL => 403, Profile::VOLUNTARIO => 403]],
+            ['POST', '/api/usuarios', [], [Profile::GESTOR => 422, Profile::RESPONSAVEL => 403, Profile::VOLUNTARIO => 403]],
         ];
     }
 

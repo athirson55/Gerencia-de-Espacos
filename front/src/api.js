@@ -150,3 +150,8 @@ export async function downloadReport(type, params) {
 export const myData = () => get("/lgpd/meus-dados");
 export const anonymizeAccount = (password) =>
   post("/lgpd/anonimizar", { password });
+
+// ---------- Usuários (só o gestor) ----------
+export const users = (params) => get("/usuarios", params);
+export const createUser = (payload) => post("/usuarios", payload);
+export const updateUser = (id, payload) => patch(`/usuarios/${id}`, payload);

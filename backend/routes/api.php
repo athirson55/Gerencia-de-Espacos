@@ -11,6 +11,7 @@ use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\LgpdController;
 use App\Http\Controllers\ReportController;
 use App\Http\Middleware\EnsureActiveProfile;
+use App\Http\Controllers\UserController;
 
 Route::prefix('auth')->group(function () {
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:6,1');
@@ -75,6 +76,13 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
     Route::middleware('profile:gestor,responsavel')->prefix('relatorios')->group(function () {
         Route::get('{tipo}', [ReportController::class, 'preview'])->whereIn('tipo', ['reservas', 'ocupacao']);
         Route::get('{tipo}/exportar', [ReportController::class, 'export'])->whereIn('tipo', ['reservas', 'ocupacao']);
+    });
+
+    // Administração de usuários: só o gestor
+    Route::middleware('profile:gestor')->prefix('usuarios')->group(function () {
+        Route::get('/', [UserController::class, 'index']);
+        Route::post('/', [UserController::class, 'store']);
+        Route::patch('{user}', [UserController::class, 'update'])->whereNumber('user');
     });
 
     // LGPD: direitos do titular, qualquer perfil, sempre sobre os próprios dados

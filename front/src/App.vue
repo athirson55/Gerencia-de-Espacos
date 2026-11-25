@@ -29,6 +29,7 @@ import {
 import { initialUsers } from "./data";
 import * as api from "./api";
 import { toSpace, toRecord, toNotification, PROFILE_LABEL } from "./adapters";
+import Admin from "./Admin.vue";
 
 const page = ref("login");
 const profile = ref("Voluntário");
@@ -1772,64 +1773,10 @@ onMounted(async () => {
               </div>
             </section>
           </template>
-          <template v-if="page === 'admin' && profile === 'Gestor'">
-            <div class="page-heading">
-              <div>
-                <span class="eyebrow">ADMINISTRAÇÃO</span>
-                <h1>Permissões e regras<span class="green">.</span></h1>
-                <p>
-                  Organize os perfis de acesso e as orientações de utilização.
-                </p>
-              </div>
-              <button class="primary" @click="saveAdmin">
-                Salvar alterações <Check size="16" />
-              </button>
-            </div>
-            <p v-if="adminMessage" class="feedback" role="status">
-              {{ adminMessage }}
-            </p>
-            <section class="management-panel">
-              <h2>Usuários e perfis</h2>
-              <div v-for="u in users" :key="u.id" class="request-row">
-                <div>
-                  <h3>{{ u.name }}</h3>
-                  <p v-if="u.email">{{ u.email }}</p>
-                  <small>{{
-                    u.role === "Gestor"
-                      ? "Administra todos os espaços e reservas"
-                      : u.role === "Voluntário"
-                        ? "Consulta a agenda e solicita reservas"
-                        : "Autoriza reservas dos espaços sob sua responsabilidade"
-                  }}</small>
-                </div>
-                <select v-model="u.role" :aria-label="'Perfil de ' + u.name">
-                  <option>Voluntário</option>
-                  <option>Responsável pelo Espaço</option>
-                  <option>Gestor</option>
-                </select>
-              </div>
-            </section>
-            <section class="management-panel settings">
-              <h2>Regras de utilização</h2>
-              <label
-                >Antecedência mínima (dias)<input
-                  type="number"
-                  min="0"
-                  max="365"
-                  v-model.number="rules.advance" /></label
-              ><label
-                >Tempo máximo de uso (horas)<input
-                  type="number"
-                  min="2"
-                  max="12"
-                  step="2"
-                  v-model.number="rules.maximum" /></label
-              ><label class="checkbox"
-                ><input type="checkbox" v-model="rules.approval" /> Exigir
-                aprovação do responsável</label
-              >
-            </section>
-          </template>
+          <Admin
+            v-if="page === 'admin' && profile === 'Gestor'"
+            :current-user-id="userId"
+          />
           <template v-if="page === 'history' && profile === 'Gestor'"
             ><div class="page-heading">
               <div>
