@@ -12,6 +12,8 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use App\Models\AuditLog;
+use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
@@ -115,6 +117,38 @@ class AuthController extends Controller
             'profiles' => ProfileResource::collection($profiles),
             'expires_at' => $token?->expires_at,
         ]);
+    }
+
+        /**
+     * PATCH /api/auth/senha   { "current_password", "password", "password_confirmation" }
+     * O próprio usuário troca a senha. As outras sessões dele são encerradas; a atual continua.
+     */
+    public function changePassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8', 'max:72', 'confirmed', 'different:current_password'],
+        ], [
+            'current_password.required' => 'Informe a senha atual.',
+            'password.required' => 'Informe a nova senha.',
+            'password.min' => 'A nova senha deve ter pelo menos 8 caracteres.',
+            'password.confirmed' => 'A confirmação não confere com a nova senha.',
+            'password.different' => 'A nova senha deve ser diferente da atual.',
+        ]);
+
+        $user = $request->user();
+
+        if (! Hash::check($data['current_password'], $user->password)) {
+            throw ValidationException::withMessages(['current_password' => ['Senha atual incorreta.']]);
+        }
+
+        $user->forceFill(['password' => $data['password']])->save();
+
+        $user->tokens()->where('id', '!=', $user->currentAccessToken()->id)->delete();
+
+        AuditLog::record($request, 'auth.password_change');
+
+        return response()->json(['message' => 'Senha alterada com sucesso.']);
     }
 
     /** POST /api/auth/logout */

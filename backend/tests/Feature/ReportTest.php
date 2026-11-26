@@ -116,7 +116,7 @@ class ReportTest extends TestCase
             ->assertJsonPath('data.type', 'reservas')
             ->assertJsonPath('data.title', 'Relatório de reservas')
             ->assertJsonPath('data.period.from', '2026-11-01')
-            ->assertJsonCount(11, 'data.columns')
+            ->assertJsonCount(12, 'data.columns')
             ->assertJsonCount(4, 'data.rows')
             ->assertJsonPath('meta.total', 4)
             ->assertJsonPath('data.rows.0.space', 'Auditório')      // ordena por data e horário
@@ -228,7 +228,7 @@ class ReportTest extends TestCase
         $rows = $this->parseCsv($csv);
         $this->assertCount(3, $rows);                                  // cabeçalho + 2 reservas
         $this->assertSame(
-            ['ID', 'Espaço', 'Categoria', 'Data', 'Início', 'Término', 'Duração (h)', 'Atividade', 'Solicitante', 'Status', 'Criada em'],
+            ['ID', 'Espaço', 'Categoria', 'Data', 'Início', 'Término', 'Duração (h)', 'Atividade', 'Participantes', 'Solicitante', 'Status', 'Criada em'],
             $rows[0]
         );
 
@@ -236,8 +236,9 @@ class ReportTest extends TestCase
         $this->assertSame('2026-11-10', $rows[1][3]);
         $this->assertSame('1,5', $rows[1][6]);                         // vírgula decimal
         $this->assertSame('\'=HYPERLINK("http://malicioso.test")', $rows[1][7]);   // CSV injection neutralizado
-        $this->assertSame('Maria Silva', $rows[1][8]);
-        $this->assertSame('Confirmada', $rows[1][9]);
+        $this->assertSame('10', $rows[1][8]);                          // participantes
+        $this->assertSame('Maria Silva', $rows[1][9]);
+        $this->assertSame('Confirmada', $rows[1][10]);
         $this->assertSame('2', $rows[2][6]);
 
         // Minimização de dados

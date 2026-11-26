@@ -151,7 +151,14 @@ export const myData = () => get("/lgpd/meus-dados");
 export const anonymizeAccount = (password) =>
   post("/lgpd/anonimizar", { password });
 
+// ---------- Recursos / equipamentos ----------
+export const amenities = () => get("/recursos"); // [{ id, name, icon }]
+
 // ---------- Usuários (só o gestor) ----------
 export const users = (params) => get("/usuarios", params);
 export const createUser = (payload) => post("/usuarios", payload);
 export const updateUser = (id, payload) => patch(`/usuarios/${id}`, payload);
+
+// ---------- Auditoria (só o gestor) ----------
+// params: action, user_id, from, to (YYYY-MM-DD), per_page, page
+export const auditLog = (params) => get("/auditoria", params);

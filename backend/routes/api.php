@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\AmenityController;
+use App\Http\Controllers\AuditController;
 use App\Http\Controllers\SpaceAvailabilityController;
 use App\Http\Controllers\SpaceController;
 use Illuminate\Support\Facades\Route;
@@ -29,6 +31,10 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
         ->apiResource('espacos', SpaceController::class)
         ->only(['index', 'show'])
         ->parameters(['espacos' => 'space']);
+
+    // Equipamentos disponíveis para os espaços (Wi-Fi, Projetor...): qualquer perfil
+    Route::get('recursos', [AmenityController::class, 'index'])
+        ->middleware('profile:voluntario,responsavel,gestor');
 
     // Disponibilidade por espaço e data: GET /espacos/{id}/disponibilidade?data=YYYY-MM-DD
     Route::get('espacos/{space}/disponibilidade', SpaceAvailabilityController::class)
@@ -84,6 +90,10 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
         Route::post('/', [UserController::class, 'store']);
         Route::patch('{user}', [UserController::class, 'update'])->whereNumber('user');
     });
+
+    // Auditoria: só o gestor
+    Route::get('auditoria', [AuditController::class, 'index'])
+        ->middleware('profile:gestor');
 
     // LGPD: direitos do titular, qualquer perfil, sempre sobre os próprios dados
     Route::prefix('lgpd')->group(function () {

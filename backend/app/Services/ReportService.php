@@ -28,7 +28,8 @@ class ReportService
             'reservas' => [
                 'id' => 'ID', 'space' => 'Espaço', 'category' => 'Categoria', 'date' => 'Data',
                 'start_time' => 'Início', 'end_time' => 'Término', 'hours' => 'Duração (h)',
-                'activity' => 'Atividade', 'requester' => 'Solicitante', 'status' => 'Status',
+                'activity' => 'Atividade', 'attendees' => 'Participantes', 'requester' => 'Solicitante',
+                'status' => 'Status',
                 'created_at' => 'Criada em',
             ],
             'ocupacao' => [
@@ -76,6 +77,7 @@ class ReportService
             'end_time' => substr((string) $booking->end_time, 0, 5),
             'hours' => round(($end - $start) / 60, 2),
             'activity' => $booking->activity,
+            'attendees' => $booking->attendees,
             'requester' => $booking->user?->name ?? '(removido)',
             'status' => $this->statusLabel($booking->status),
             'created_at' => $booking->created_at?->format('Y-m-d H:i'),

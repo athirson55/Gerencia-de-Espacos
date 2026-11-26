@@ -7,6 +7,7 @@ use App\Http\Requests\Booking\StoreBookingRequest;
 use App\Http\Requests\Booking\UpdateBookingRequest;
 use App\Http\Resources\BookingResource;
 use App\Models\Booking;
+use App\Models\AuditLog;
 use App\Models\Profile;
 use App\Models\Space;
 use App\Services\BookingService;
@@ -21,6 +22,8 @@ class BookingController extends Controller
     public function store(StoreBookingRequest $request, BookingService $service): JsonResponse
     {
         $booking = $service->create($request->user(), $request->validated());
+
+        $this->audit($request, 'booking.create', $booking);
 
         return (new BookingResource($booking->load('space:id,name,location')))
             ->response()
@@ -62,6 +65,8 @@ class BookingController extends Controller
 
         $booking = $service->update($booking, $request->validated());
 
+        $this->audit($request, 'booking.update', $booking);
+
         return new BookingResource($booking->load('space:id,name,location'));
     }
 
@@ -87,6 +92,8 @@ class BookingController extends Controller
 
         $booking = $service->cancel($booking, $user);
 
+        $this->audit($request, 'booking.cancel', $booking, ['by_owner' => $isOwner]);
+
         return new BookingResource($booking->load('space:id,name,location'));
     }
 
@@ -96,6 +103,8 @@ class BookingController extends Controller
         $this->authorizeReview($request, $booking);
 
         $booking = $service->approve($booking, $request->user());
+
+        $this->audit($request, 'booking.approve', $booking);
 
         return new BookingResource($booking->load(['space:id,name,location', 'user:id,name']));
     }
@@ -107,7 +116,26 @@ class BookingController extends Controller
 
         $booking = $service->reject($booking, $request->user());
 
+        $this->audit($request, 'booking.reject', $booking);
+
         return new BookingResource($booking->load(['space:id,name,location', 'user:id,name']));
+    }
+
+        /**
+     * Registra a ação na auditoria. Só guarda identificadores, data e horário:
+     * nada de nome, observações ou outros dados pessoais.
+     */
+    private function audit(Request $request, string $action, Booking $booking, array $extra = []): void
+    {
+        AuditLog::record($request, $action, [
+            'booking_id' => $booking->id,
+            'space_id' => $booking->space_id,
+            'space' => $booking->space?->name, // o nome pode mudar depois, então fica registrado
+            'date' => $booking->date->toDateString(),
+            'start_time' => substr((string) $booking->start_time, 0, 5),
+            'end_time' => substr((string) $booking->end_time, 0, 5),
+            'status' => $booking->status->value,
+        ] + $extra);
     }
 
     private function authorizeReview(Request $request, Booking $booking): void

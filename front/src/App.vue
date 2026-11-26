@@ -25,14 +25,23 @@ import {
   SlidersHorizontal,
   X,
   MapPin,
+  Plus,
+  Save,
+  LoaderCircle,
+  
 } from "lucide-vue-next";
 import { initialUsers } from "./data";
 import * as api from "./api";
 import { toSpace, toRecord, toNotification, PROFILE_LABEL } from "./adapters";
 import Admin from "./Admin.vue";
+import History from "./History.vue";
 
-const page = ref("login");
-const profile = ref("Voluntário");
+const previewSpace =
+  import.meta.env.DEV &&
+  new URLSearchParams(window.location.search).get("preview") === "create-space";
+const page = ref(previewSpace ? "create-space" : "login");
+const sidebarOpen = ref(false);
+const profile = ref(previewSpace ? "Gestor" : "Voluntário");
 const name = ref("");
 const email = ref("");
 const password = ref("");
@@ -58,8 +67,45 @@ const records = ref([]);
 const pendingProfiles = ref([]);
 const userId = ref(null);
 const loadError = ref("");
+const WEEKDAYS = [
+  { value: 1, label: "Seg" },
+  { value: 2, label: "Ter" },
+  { value: 3, label: "Qua" },
+  { value: 4, label: "Qui" },
+  { value: 5, label: "Sex" },
+  { value: 6, label: "Sáb" },
+  { value: 7, label: "Dom" },
+];
+
+function emptySpaceForm() {
+  return {
+    name: "", category: "sala_de_aula", description: "", capacity: "",
+    responsibleId: "", block: "", floor: "", identification: "",
+    amenities: [], days: [1, 2, 3, 4, 5], opensAt: "08:00", closesAt: "20:00",
+    minAdvanceDays: 1, maxDurationHours: 2, requiresApproval: true,
+  };
+}
+
+const spaceForm = reactive(emptySpaceForm());
+const responsibleOptions = ref([]);
+const amenityOptions = ref([]);
+const spaceFormErrors = ref({});
+const spaceFormMessage = ref("");
+const savingSpace = ref(false);
+const equipmentOptions = computed(() => [...new Set(spaces.flatMap((space) => space.equipment))].sort());
+
+function handleSidebarLogo() {
+  page.value = "home";
+}
+
+function showSidebar() {
+  if (!window.matchMedia("(max-width: 800px)").matches) sidebarOpen.value = true;
+}
+
+function hideSidebar() {
+  if (!window.matchMedia("(max-width: 800px)").matches) sidebarOpen.value = false;
+}
 const availabilityData = ref(null);
-const audit = ref(loadData("sesfa-audit", []));
 const users = ref(loadUsers());
 const rules = ref(
   loadData("sesfa-rules", { advance: 1, maximum: 2, approval: true }),
@@ -330,6 +376,98 @@ async function loadSpaces() {
   spaces.splice(0, spaces.length, ...response.data.map(toSpace));
 }
 
+async function openSpaceForm() {
+  if (profile.value !== "Gestor") return;
+  Object.assign(spaceForm, emptySpaceForm());
+  spaceFormErrors.value = {};
+  spaceFormMessage.value = "";
+  page.value = "create-space";
+  await loadSpaceFormOptions();
+}
+
+// Responsáveis ativos e equipamentos (com id) para os seletores do formulário
+async function loadSpaceFormOptions() {
+  if (previewSpace) return;
+  try {
+    const [people, items] = await Promise.all([
+      api.users({ profile: "responsavel", status: "ativos", per_page: 100 }),
+      api.amenities(),
+    ]);
+    responsibleOptions.value = people.data;
+    amenityOptions.value = items.data;
+  } catch (e) {
+    spaceFormMessage.value = api.errorMessage(e);
+  }
+}
+
+function cancelSpaceForm() {
+  spaceFormMessage.value = "";
+  page.value = previewSpace ? "login" : "spaces";
+}
+
+async function submitSpace() {
+  if (profile.value !== "Gestor" || savingSpace.value) return;
+  const errors = {};
+  if (!spaceForm.name.trim()) errors.name = "Informe o nome do espaço.";
+  if (!Number.isInteger(Number(spaceForm.capacity)) || Number(spaceForm.capacity) < 1) errors.capacity = "Informe uma capacidade válida.";
+  if (!spaceForm.responsibleId) errors.responsibleId = "Escolha o responsável pelo espaço.";
+  if (!spaceForm.block.trim() || !spaceForm.floor.trim() || !spaceForm.identification.trim()) errors.location = "Preencha bloco, andar e identificação.";
+  if (!spaceForm.opensAt || !spaceForm.closesAt || spaceForm.closesAt <= spaceForm.opensAt) errors.hours = "O fechamento deve ser posterior à abertura.";
+  if (!spaceForm.days.length) errors.days = "Marque ao menos um dia de funcionamento.";
+  if (!Number.isInteger(Number(spaceForm.minAdvanceDays)) || Number(spaceForm.minAdvanceDays) < 0) errors.minAdvanceDays = "Informe uma antecedência válida.";
+  if (!Number.isInteger(Number(spaceForm.maxDurationHours)) || Number(spaceForm.maxDurationHours) < 1) errors.maxDurationHours = "Informe uma duração válida.";
+  spaceFormErrors.value = errors;
+  spaceFormMessage.value = "";
+  if (Object.keys(errors).length) return;
+
+  if (previewSpace) {
+    spaceFormMessage.value = "Prévia: validação concluída. Nenhum dado foi enviado.";
+    return;
+  }
+
+  savingSpace.value = true;
+  try {
+    // `location` é um único texto no catálogo (ex.: "Bloco A · Térreo · Sala 101")
+    await api.createSpace({
+      name: spaceForm.name.trim(),
+      category: spaceForm.category,
+      description: spaceForm.description.trim() || null,
+      capacity: Number(spaceForm.capacity),
+      location: [spaceForm.block.trim(), spaceForm.floor.trim(), spaceForm.identification.trim()].join(" · "),
+      responsible_id: Number(spaceForm.responsibleId),
+      amenities: spaceForm.amenities, // ids dos equipamentos
+      available_days: [...spaceForm.days].sort((a, b) => a - b), // 1 = segunda ... 7 = domingo
+      opens_at: spaceForm.opensAt,
+      closes_at: spaceForm.closesAt,
+      min_advance_days: Number(spaceForm.minAdvanceDays),
+      max_duration_hours: Number(spaceForm.maxDurationHours),
+      requires_approval: spaceForm.requiresApproval,
+    });
+    await loadSpaces();
+    page.value = "spaces";
+    onlyFavorites.value = false;
+    query.value = "";
+    category.value = "Todos";
+    showResult("Espaço cadastrado com sucesso.", false);
+  } catch (e) {
+    // A API devolve erros como "available_days.0": o prefixo diz qual campo é
+    const localField = {
+      opens_at: "hours", closes_at: "hours", available_days: "days",
+      responsible_id: "responsibleId", min_advance_days: "minAdvanceDays",
+      max_duration_hours: "maxDurationHours", requires_approval: "requiresApproval",
+    };
+    spaceFormErrors.value = Object.fromEntries(
+      Object.entries(e.errors ?? {}).map(([key, value]) => {
+        const field = key.split(".")[0];
+        return [localField[field] ?? field, Array.isArray(value) ? value[0] : value];
+      }),
+    );
+    spaceFormMessage.value = api.errorMessage(e);
+  } finally {
+    savingSpace.value = false;
+  }
+}
+
 async function loadRecords() {
   const response =
     profile.value === "Voluntário"
@@ -401,14 +539,8 @@ function shift(days) {
   changeDate();
 }
 
-function saveRecords(action) {
+function saveRecords() {
   localStorage.setItem("sesfa-reservations", JSON.stringify(records.value));
-  audit.value.unshift({
-    at: new Date().toLocaleString("pt-BR"),
-    actor: name.value,
-    action,
-  });
-  localStorage.setItem("sesfa-audit", JSON.stringify(audit.value));
 }
 
 async function requestBooking() {
@@ -471,7 +603,7 @@ function saveAdmin() {
   }
   localStorage.setItem("sesfa-users", JSON.stringify(users.value));
   localStorage.setItem("sesfa-rules", JSON.stringify(rules.value));
-  saveRecords("Atualizou permissões e regras de utilização");
+  saveRecords();
   adminMessage.value = "Configurações salvas.";
 }
 
@@ -585,6 +717,7 @@ setInterval(() => {
 
 // Recarregou a página com o token ainda válido: volta direto para dentro do sistema
 onMounted(async () => {
+  if (previewSpace) return;
   if (!api.getToken()) return;
   try {
     const data = await api.me();
@@ -600,7 +733,7 @@ onMounted(async () => {
 
 </script>
 <template>
-  <div class="app" :class="{ light }">
+  <div class="app" :class="{ light, 'sidebar-open': sidebarOpen }">
     <a class="skip-link" href="#main-content">Pular para o conteúdo</a>
     <dialog
       ref="dialog"
@@ -618,10 +751,8 @@ onMounted(async () => {
     <template v-if="page === 'login'">
       <div class="auth-top">
         <a class="brand" href="#" @click.prevent="page = 'login'"
-          ><Sprout /><span
-            >SESFA<small>EDUCAÇÃO QUE TRANSFORMA PESSOAS</small></span
-          ></a
-        ><span>AGENDAMENTO DE ESPAÇOS <i> / </i> SESFA</span
+          ><Sprout /><span>AGENDIX</span></a
+        ><span>AGENDAMENTO DE ESPAÇOS <i> / </i> AGENDIX</span
         ><button
           class="icon"
           @click="light = !light"
@@ -699,32 +830,26 @@ onMounted(async () => {
               </button>
             </div>
             <button class="primary wide">Entrar <ArrowRight /></button>
-            <p class="help">
-              Acessos de demonstração
-            </p>
-            <ul class="demo-accounts">
-              <li v-for="account in initialUsers" :key="account.id">
-                <span>{{ account.role }}</span>
-                <code>{{ account.email }}</code>
-                <small>Senha: {{ account.password }}</small>
-              </li>
-            </ul>
-            <p class="demo-notice">
-              Contas de demonstração do ambiente de desenvolvimento.
-            </p>
           </form>
         </section>
       </main>
       <footer class="auth-bottom">
-        SESFA · Agendamento de espaços
+        AGENDIX
         <span>Organizar para acolher melhor.</span>
       </footer>
     </template>
     <template v-else>
-      <aside class="sidebar">
-        <a class="brand" href="#" @click.prevent="page = 'home'"
-          ><Sprout /><span>SESFA<small>ESPAÇOS QUE CONECTAM</small></span></a
-        ><span class="nav-label">PRINCIPAL</span>
+      <button
+        v-if="!sidebarOpen"
+        class="sidebar-hover-trigger"
+        type="button"
+        aria-label="Mostrar menu de navegação"
+        aria-controls="primary-sidebar"
+        @mouseenter="showSidebar"
+        @focus="showSidebar"
+      ></button>
+      <aside id="primary-sidebar" class="sidebar" @mouseenter="showSidebar" @mouseleave="hideSidebar" @keydown.esc="hideSidebar">
+        <span class="nav-label">PRINCIPAL</span>
         <nav aria-label="Navegação principal">
           <button
             @click="page = 'notifications'"
@@ -802,12 +927,6 @@ onMounted(async () => {
             </button></template
           >
         </nav>
-        <div class="sidebar-note">
-          <Sprout />
-          <h4>Mais espaço para<br />transformar.</h4>
-          <p>Juntos por uma SESFA mais organizada e eficiente.</p>
-          <div class="wave"></div>
-        </div>
           <button
             class="logout"
             @click="logout"
@@ -817,10 +936,7 @@ onMounted(async () => {
       </aside>
       <div class="workspace">
         <header class="topbar">
-          <span
-            >Institucional <ChevronRight size="14" />
-            <b>Agendamento de espaços</b></span
-          >
+          <a class="brand topbar-brand" href="#" aria-label="AGENDIX — ir para Início" @click.prevent="handleSidebarLogo"><Sprout /><span>AGENDIX</span></a>
           <div class="top-actions">
             <button
               class="icon"
@@ -868,7 +984,7 @@ onMounted(async () => {
                 <h2>Suas ideias merecem<br />o espaço certo.</h2>
                 <p>
                   Conheça nossos ambientes e planeje<br />sua próxima atividade
-                  na SESFA.
+                  na AGENDIX.
                 </p>
                 <button
                   class="primary"
@@ -977,147 +1093,163 @@ onMounted(async () => {
             <div class="page-heading">
               <div>
                 <span class="eyebrow">LUGARES PARA FAZER ACONTECER</span>
-                <h1>
-                  {{
-                    onlyFavorites
-                      ? "Seus favoritos"
-                      : profile === "Responsável pelo Espaço"
-                        ? "Meus espaços"
-                        : "Nossos espaços"
-                  }}<span class="green">.</span>
-                </h1>
-                <p>
-                  {{
-                    onlyFavorites
-                      ? "Seus ambientes preferidos, sempre por perto."
-                      : "Escolha o ambiente que combina com sua atividade."
-                  }}
-                </p>
+                <h1>{{ onlyFavorites ? 'Seus favoritos' : profile === 'Responsável pelo Espaço' ? 'Meus espaços' : 'Nossos espaços' }}<span class="green">.</span></h1>
+                <p>{{ onlyFavorites ? 'Seus ambientes preferidos, sempre por perto.' : 'Escolha o ambiente que combina com sua atividade.' }}</p>
               </div>
-              <span class="result-count"
-                >{{ filtered.length }} espaços encontrados</span
-              >
+              <div class="space-heading-actions">
+                <span class="result-count">{{ filtered.length }} espaços encontrados</span>
+                <button v-if="profile === 'Gestor' && !onlyFavorites" class="primary" @click="openSpaceForm"><Plus size="17" /> Cadastrar espaço</button>
+              </div>
             </div>
             <section class="filters">
-              <div class="search">
-                <Search size="19" /><input
-                  v-model="query"
-                  aria-label="Buscar espaço"
-                  placeholder="Buscar por nome do espaço..."
-                /><button
-                  v-if="query"
-                  class="icon"
-                  @click="query = ''"
-                  aria-label="Limpar busca"
-                >
-                  <X size="16" />
-                </button>
-              </div>
-              <label
-                ><Users size="16" /><select
-                  v-model.number="capacity"
-                  aria-label="Capacidade mínima"
-                >
-                  <option :value="0">Todas as capacidades</option>
-                  <option :value="25">25 pessoas ou mais</option>
-                  <option :value="50">50 pessoas ou mais</option>
-                  <option :value="100">100 pessoas ou mais</option>
-                </select></label
-              ><label
-                ><SlidersHorizontal size="16" /><select
-                  v-model="equipment"
-                  aria-label="Equipamento"
-                >
-                  <option>Todos</option>
-                  <option
-                    v-for="e in [
-                      'Projetor',
-                      'Ar-condicionado',
-                      'TV',
-                      'Wi-Fi',
-                      'Iluminação',
-                      'Computadores',
-                    ]"
-                    :key="e"
-                  >
-                    {{ e }}
-                  </option>
-                </select></label
-              >
+              <div class="search"><Search size="19" /><input v-model="query" aria-label="Buscar espaço" placeholder="Buscar por nome do espaço..." /><button v-if="query" class="icon" @click="query = ''" aria-label="Limpar busca"><X size="16" /></button></div>
+              <label><Users size="16" /><select v-model.number="capacity" aria-label="Capacidade mínima"><option :value="0">Todas as capacidades</option><option :value="25">25 pessoas ou mais</option><option :value="50">50 pessoas ou mais</option><option :value="100">100 pessoas ou mais</option></select></label>
+              <label><SlidersHorizontal size="16" /><select v-model="equipment" aria-label="Equipamento"><option>Todos</option><option v-for="e in equipmentOptions" :key="e">{{ e }}</option></select></label>
             </section>
-            <div class="tabs">
-              <button
-                v-for="c in [
-                  'Todos',
-                  'Salas',
-                  'Auditórios',
-                  'Quadras',
-                  'Laboratórios',
-                ]"
-                :key="c"
-                :class="{ selected: category === c }"
-                @click="category = c"
-              >
-                {{ c }}
-                <small>{{
-                  c === "Todos"
-                    ? spaces.length
-                    : spaces.filter((s) => s.category === c).length
-                }}</small>
-              </button>
-            </div>
+            <div class="tabs"><button v-for="c in ['Todos', 'Salas', 'Auditórios', 'Quadras', 'Laboratórios', 'Outros']" :key="c" :class="{ selected: category === c }" @click="category = c">{{ c }} <small>{{ c === 'Todos' ? spaces.length : spaces.filter(s => s.category === c).length }}</small></button></div>
             <div v-if="filtered.length" class="cards">
               <article v-for="s in filtered" :key="s.id" class="space-card">
-                <div class="card-image">
-                  <img :src="s.image" :alt="s.name" /><span
-                    class="image-category"
-                    >{{ s.category }}</span
-                  ><button
-                    class="favorite"
-                    :class="{ saved: favorites.includes(s.id) }"
-                    @click="favorite(s.id)"
-                    :aria-label="`Alternar favorito ${s.name}`"
-                    :aria-pressed="favorites.includes(s.id)"
-                  >
-                    <Heart size="18" />
-                  </button>
-                </div>
-                <div class="card-body">
-                  <div class="card-title">
-                    <h3>{{ s.name }}</h3>
-                    <span class="capacity"
-                      ><Users size="14" /> {{ s.capacity }}</span
-                    >
-                  </div>
-                  <p><MapPin size="14" /> {{ s.floor }}</p>
-                  <div class="equipment">
-                    <span v-for="e in s.equipment" :key="e">{{ e }}</span>
-                  </div>
-                  <button class="card-cta" @click="availability(s)">
-                    Ver detalhes <ArrowRight size="16" />
-                  </button>
-                </div>
+                <div class="card-image"><img :src="s.image" :alt="s.name" /><span class="image-category">{{ s.category }}</span><button class="favorite" :class="{ saved: favorites.includes(s.id) }" @click="favorite(s.id)" :aria-label="`Alternar favorito ${s.name}`" :aria-pressed="favorites.includes(s.id)"><Heart size="18" /></button></div>
+                <div class="card-body"><div class="card-title"><h3>{{ s.name }}</h3><span class="capacity"><Users size="14" /> {{ s.capacity }}</span></div><p><MapPin size="14" /> {{ s.floor }}</p><div class="equipment"><span v-for="e in s.equipment" :key="e">{{ e }}</span></div><button class="card-cta" @click="availability(s)">Ver detalhes <ArrowRight size="16" /></button></div>
               </article>
             </div>
-            <div v-else class="empty">
-              <Search />
-              <h2>Nenhum espaço encontrado</h2>
-              <p>Tente outra busca ou ajuste os filtros.</p>
-              <button
-                class="primary"
-                @click="
-                  query = '';
-                  category = 'Todos';
-                  capacity = 0;
-                  equipment = 'Todos';
-                  onlyFavorites = false;
-                "
-              >
-                Limpar filtros
-              </button>
-            </div>
+            <div v-else class="empty"><Search /><h2>Nenhum espaço encontrado</h2><p>Tente outra busca ou ajuste os filtros.</p><button class="primary" @click="query = ''; category = 'Todos'; capacity = 0; equipment = 'Todos'; onlyFavorites = false">Limpar filtros</button></div>
           </template>
+          <template v-if="page === 'create-space' && profile === 'Gestor'">
+            <div class="page-heading">
+              <div>
+                <span class="eyebrow">GESTÃO DE AMBIENTES</span>
+                <h1>Cadastrar espaço<span class="green">.</span></h1>
+                <p>Informe os dados do ambiente para incluí-lo no catálogo.</p>
+              </div>
+            </div>
+            <div v-if="previewSpace" class="preview-banner" role="status">
+              <strong>Prévia de desenvolvimento</strong>
+              <span>Este formulário é apenas visual. Os dados não são enviados nem salvos.</span>
+            </div>
+            <form class="space-form" @submit.prevent="submitSpace" novalidate>
+              <section class="space-form-section">
+                <div class="form-section-heading">
+                  <span class="form-section-icon"><Building2 /></span>
+                  <div><h2>Informações gerais</h2><p>Dados principais, capacidade e responsável pelo ambiente.</p></div>
+                </div>
+                <div class="form-grid">
+                  <label class="form-field span-2">Nome do espaço <span class="required">*</span>
+                    <input v-model="spaceForm.name" maxlength="120" placeholder="Ex.: Sala multiuso" :aria-invalid="!!spaceFormErrors.name" />
+                    <small v-if="spaceFormErrors.name" class="field-error">{{ spaceFormErrors.name }}</small>
+                  </label>
+                  <label class="form-field">Categoria <span class="required">*</span>
+                    <select v-model="spaceForm.category">
+                      <option value="sala_de_aula">Sala de aula</option>
+                      <option value="auditorio">Auditório</option>
+                      <option value="laboratorio">Laboratório</option>
+                      <option value="quadra">Quadra</option>
+                      <option value="outros">Outros</option>
+                    </select>
+                  </label>
+                  <label class="form-field">Capacidade máxima <span class="required">*</span>
+                    <input v-model.number="spaceForm.capacity" type="number" min="1" step="1" placeholder="Ex.: 30" :aria-invalid="!!spaceFormErrors.capacity" />
+                    <small v-if="spaceFormErrors.capacity" class="field-error">{{ spaceFormErrors.capacity }}</small>
+                  </label>
+                  <label class="form-field span-2">Responsável pelo espaço <span class="required">*</span>
+                    <select v-model.number="spaceForm.responsibleId" :aria-invalid="!!spaceFormErrors.responsibleId">
+                      <option value="">Selecione o responsável</option>
+                      <option v-for="person in responsibleOptions" :key="person.id" :value="person.id">{{ person.name }} · {{ person.email }}</option>
+                    </select>
+                    <small v-if="spaceFormErrors.responsibleId" class="field-error">{{ spaceFormErrors.responsibleId }}</small>
+                    <small v-else-if="!responsibleOptions.length && !previewSpace" class="field-error">Nenhum responsável ativo cadastrado. Cadastre um em Permissões e regras.</small>
+                    <small v-else class="field-hint">É quem aprova ou recusa as solicitações de reserva deste espaço.</small>
+                  </label>
+                  <label class="form-field span-2">Descrição
+                    <textarea v-model="spaceForm.description" rows="3" maxlength="1000" placeholder="Descreva o espaço e suas possibilidades de uso"></textarea>
+                  </label>
+                </div>
+              </section>
 
+              <section class="space-form-section">
+                <div class="form-section-heading">
+                  <span class="form-section-icon"><MapPin /></span>
+                  <div><h2>Localização</h2><p>Bloco, andar e identificação serão reunidos no campo de localização do catálogo.</p></div>
+                </div>
+                <div class="form-grid">
+                  <label class="form-field">Bloco <span class="required">*</span>
+                    <input v-model="spaceForm.block" placeholder="Ex.: Bloco A" :aria-invalid="!!spaceFormErrors.location" />
+                  </label>
+                  <label class="form-field">Andar <span class="required">*</span>
+                    <input v-model="spaceForm.floor" placeholder="Ex.: Térreo ou 1º andar" :aria-invalid="!!spaceFormErrors.location" />
+                  </label>
+                  <label class="form-field span-2">Localização ou identificação <span class="required">*</span>
+                    <input v-model="spaceForm.identification" placeholder="Ex.: Sala 101, próximo à recepção" :aria-invalid="!!spaceFormErrors.location" />
+                    <small v-if="spaceFormErrors.location" class="field-error">{{ spaceFormErrors.location }}</small>
+                  </label>
+                </div>
+              </section>
+
+              <section class="space-form-section">
+                <div class="form-section-heading">
+                  <span class="form-section-icon"><Monitor /></span>
+                  <div><h2>Estrutura e equipamentos</h2><p>Marque o que o espaço oferece.</p></div>
+                </div>
+                <div v-if="amenityOptions.length" class="equipment-picker">
+                  <label v-for="item in amenityOptions" :key="item.id" class="equipment-option">
+                    <input v-model="spaceForm.amenities" type="checkbox" :value="item.id" />{{ item.name }}
+                  </label>
+                </div>
+                <p v-else class="form-note">Nenhum equipamento cadastrado ainda.</p>
+              </section>
+
+              <section class="space-form-section">
+                <div class="form-section-heading">
+                  <span class="form-section-icon"><Clock3 /></span>
+                  <div><h2>Configurações de utilização</h2><p>Defina o período de funcionamento e as regras das reservas.</p></div>
+                </div>
+                <div class="form-grid">
+                  <label class="form-field">Horário de abertura <span class="required">*</span>
+                    <input v-model="spaceForm.opensAt" type="time" :aria-invalid="!!spaceFormErrors.hours" />
+                  </label>
+                  <label class="form-field">Horário de fechamento <span class="required">*</span>
+                    <input v-model="spaceForm.closesAt" type="time" :aria-invalid="!!spaceFormErrors.hours" />
+                    <small v-if="spaceFormErrors.hours" class="field-error">{{ spaceFormErrors.hours }}</small>
+                  </label>
+                  <div class="form-field span-2">
+                    <span>Dias de funcionamento <span class="required">*</span></span>
+                    <div class="equipment-picker">
+                      <label v-for="day in WEEKDAYS" :key="day.value" class="equipment-option">
+                        <input v-model="spaceForm.days" type="checkbox" :value="day.value" />{{ day.label }}
+                      </label>
+                    </div>
+                    <small v-if="spaceFormErrors.days" class="field-error">{{ spaceFormErrors.days }}</small>
+                    <small v-else class="field-hint">Dias da semana em que o espaço pode ser reservado.</small>
+                  </div>
+                  <label class="form-field">Antecedência mínima (dias) <span class="required">*</span>
+                    <input v-model.number="spaceForm.minAdvanceDays" type="number" min="0" step="1" :aria-invalid="!!spaceFormErrors.minAdvanceDays" />
+                    <small v-if="spaceFormErrors.minAdvanceDays" class="field-error">{{ spaceFormErrors.minAdvanceDays }}</small>
+                    <small v-else class="field-hint">Quantos dias antes a reserva precisa ser feita. Use 0 para permitir no mesmo dia.</small>
+                  </label>
+                  <label class="form-field">Duração máxima (horas) <span class="required">*</span>
+                    <input v-model.number="spaceForm.maxDurationHours" type="number" min="1" step="1" :aria-invalid="!!spaceFormErrors.maxDurationHours" />
+                    <small v-if="spaceFormErrors.maxDurationHours" class="field-error">{{ spaceFormErrors.maxDurationHours }}</small>
+                    <small v-else class="field-hint">Tempo máximo de cada reserva.</small>
+                  </label>
+                  <fieldset class="form-field span-2 approval-field">
+                    <legend>Exigir aprovação para reservas?</legend>
+                    <label><input v-model="spaceForm.requiresApproval" type="radio" :value="true" /> Sim</label>
+                    <label><input v-model="spaceForm.requiresApproval" type="radio" :value="false" /> Não</label>
+                    <small class="field-hint">Com "Sim", o responsável precisa aprovar cada solicitação. Com "Não", a reserva já nasce confirmada.</small>
+                  </fieldset>
+                </div>
+              </section>
+
+              <p v-if="spaceFormMessage" :class="previewSpace ? 'feedback' : 'error'" :role="previewSpace ? 'status' : 'alert'">{{ spaceFormMessage }}</p>
+              <div class="space-form-actions">
+                <button type="button" class="secondary" :disabled="savingSpace" @click="cancelSpaceForm">{{ previewSpace ? 'Fechar prévia' : 'Cancelar' }}</button>
+                <button type="submit" class="primary" :disabled="savingSpace">
+                  <LoaderCircle v-if="savingSpace" class="spin" size="17" /><Save v-else size="17" />
+                  {{ savingSpace ? 'Salvando...' : previewSpace ? 'Testar validação' : 'Salvar espaço' }}
+                </button>
+              </div>
+            </form>
+          </template>
           <template v-if="page === 'details'">
             <button class="text-button" @click="page = 'spaces'">
               ← Voltar aos espaços
@@ -1296,7 +1428,7 @@ onMounted(async () => {
                 />
               </div>
             </div>
-            <div class="calendar-layout">
+            <div v-if="current" class="calendar-layout">
               <aside class="space-detail">
                 <img :src="current.image" :alt="current.name" />
                 <div class="detail-body">
@@ -1443,6 +1575,11 @@ onMounted(async () => {
                 </p>
               </section>
             </div>
+            <div v-else class="empty">
+              <CalendarDays />
+              <h2>Nenhum espaço disponível para consultar</h2>
+              <p>Conecte-se à API e cadastre ou carregue espaços para visualizar a disponibilidade.</p>
+            </div>
           </template>
           <template v-if="page === 'home' && profile !== 'Voluntário'">
             <div class="page-heading">
@@ -1462,7 +1599,7 @@ onMounted(async () => {
                 <p>
                   {{
                     profile === "Gestor"
-                      ? "Acompanhe a utilização, as reservas e a governança dos espaços da SESFA."
+                      ? "Acompanhe a utilização, as reservas e a governança dos espaços da AGENDIX."
                       : "Organize a agenda e autorize a utilização dos espaços sob sua responsabilidade."
                   }}
                 </p>
@@ -1777,31 +1914,9 @@ onMounted(async () => {
             v-if="page === 'admin' && profile === 'Gestor'"
             :current-user-id="userId"
           />
-          <template v-if="page === 'history' && profile === 'Gestor'"
-            ><div class="page-heading">
-              <div>
-                <span class="eyebrow">RASTREABILIDADE</span>
-                <h1>Histórico de alterações<span class="green">.</span></h1>
-                <p>Acompanhe quem realizou cada ação e quando.</p>
-              </div>
-            </div>
-            <section class="management-panel">
-              <div v-for="(event, i) in audit" :key="i" class="request-row">
-                <div>
-                  <h3>{{ event.action }}</h3>
-                  <p>{{ event.actor }} · {{ event.at }}</p>
-                </div>
-                <Clock3 size="18" />
-              </div>
-              <div v-if="!audit.length" class="empty">
-                <Clock3 />
-                <h2>Nenhuma alteração registrada</h2>
-                <p>As ações nas reservas e configurações aparecerão aqui.</p>
-              </div>
-            </section></template
-          >
+          <History v-if="page === 'history' && profile === 'Gestor'" />
           <footer class="content-footer">
-            <span>SESFA · Espaços que conectam pessoas.</span
+            <span>AGENDIX</span
             ><span>Mais organização. Mais eficiência. Mais pessoas.</span>
           </footer>
         </main>

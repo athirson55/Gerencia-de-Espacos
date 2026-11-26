@@ -321,6 +321,10 @@ function title(id) {
             v-for="r in periodRecords.filter((r) => r.date === d)"
             :key="r.id"
             class="agenda-event"
+            :class="{
+              'is-pending': r.status === 'Pendente',
+              'is-cancelled': r.status === 'Cancelada' || r.status === 'Recusada',
+            }"
           >
             <strong>{{ title(r.space) }}</strong
             ><span>{{ r.startTime }} · {{ r.status }}</span
