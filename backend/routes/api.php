@@ -39,6 +39,8 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
     // Disponibilidade por espaço e data: GET /espacos/{id}/disponibilidade?data=YYYY-MM-DD
     Route::get('espacos/{space}/disponibilidade', SpaceAvailabilityController::class)
         ->middleware('profile:voluntario,responsavel,gestor');
+    Route::get('espacos/{space}/proxima-disponibilidade', [SpaceAvailabilityController::class, 'next'])
+        ->middleware('profile:voluntario,responsavel,gestor');
 
     // Cadastro / edição / exclusão: só gestor
     Route::middleware('profile:gestor')

@@ -96,6 +96,7 @@ export const spaces = (params) => get("/espacos", params);
 export const space = (id) => get(`/espacos/${id}`);
 export const availability = (id, date) =>
   get(`/espacos/${id}/disponibilidade`, { data: date }); // YYYY-MM-DD
+export const nextAvailability = (id) => get(`/espacos/${id}/proxima-disponibilidade`);
 export const createSpace = (payload) => post("/espacos", payload);
 export const updateSpace = (id, payload) => patch(`/espacos/${id}`, payload);
 

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\BookingStatus;
 use App\Models\Space;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 
 /**
@@ -12,6 +13,66 @@ use Carbon\CarbonInterface;
  */
 class SpaceAvailability
 {
+    /** Retorna a primeira faixa livre nos próximos 365 dias, sem inventar uma grade de horários. */
+    public function nextAvailable(Space $space): ?array
+    {
+        if (! $space->is_active || ! $space->isConfigured()) {
+            return null;
+        }
+
+        $from = CarbonImmutable::today()->addDays($space->min_advance_days);
+        $to = $from->addDays(364);
+        $opens = $this->toMinutes((string) $space->opens_at);
+        $closes = $this->toMinutes((string) $space->closes_at);
+        $days = array_map('intval', $space->available_days);
+
+        $bookingsByDate = $space->bookings()
+            ->whereDate('date', '>=', $from->toDateString())
+            ->whereDate('date', '<=', $to->toDateString())
+            ->whereIn('status', BookingStatus::blocking())
+            ->orderBy('date')
+            ->orderBy('start_time')
+            ->get(['date', 'start_time', 'end_time'])
+            ->groupBy(fn ($booking) => $booking->date->toDateString());
+
+        for ($date = $from; $date->lte($to); $date = $date->addDay()) {
+            if (! in_array($date->isoWeekday(), $days, true)) {
+                continue;
+            }
+
+            $cursor = $opens;
+            if ($date->isToday()) {
+                $now = now();
+                $cursor = max($cursor, $now->hour * 60 + $now->minute + ($now->second > 0 ? 1 : 0));
+            }
+
+            foreach ($bookingsByDate->get($date->toDateString(), collect()) as $booking) {
+                $start = $this->toMinutes((string) $booking->start_time);
+                $end = $this->toMinutes((string) $booking->end_time);
+
+                if ($start > $cursor && $cursor < $closes) {
+                    return [
+                        'date' => $date->toDateString(),
+                        'start_time' => $this->format($cursor),
+                        'end_time' => $this->format(min($start, $closes)),
+                    ];
+                }
+
+                $cursor = max($cursor, $end);
+            }
+
+            if ($cursor < $closes) {
+                return [
+                    'date' => $date->toDateString(),
+                    'start_time' => $this->format($cursor),
+                    'end_time' => $this->format($closes),
+                ];
+            }
+        }
+
+        return null;
+    }
+
     public function forDate(Space $space, CarbonInterface $date): array
     {
         $date = $date->copy()->startOfDay();

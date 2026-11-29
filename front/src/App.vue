@@ -347,7 +347,26 @@ async function logout() {
 
 async function loadSpaces() {
   const response = await api.spaces({ per_page: 100 });
-  spaces.splice(0, spaces.length, ...response.data.map(toSpace));
+  const mapped = response.data.map(toSpace);
+  const enriched = await Promise.all(mapped.map(async (space) => {
+    if (!space.active || !space.configured || space.theme === "ambiente") return space;
+    try {
+      const result = await api.nextAvailability(space.id);
+      return { ...space, nextAvailable: result.data.next_available, nextAvailabilityChecked: true };
+    } catch {
+      return { ...space, nextAvailabilityError: true };
+    }
+  }));
+  spaces.splice(0, spaces.length, ...enriched);
+}
+
+function nextAvailabilityLabel(space) {
+  if (!space.configured || !space.active) return "Após configuração e ativação";
+  if (space.nextAvailabilityError) return "Não foi possível consultar";
+  if (!space.nextAvailabilityChecked) return "Consulte a agenda";
+  if (!space.nextAvailable) return "Sem faixa livre nos próximos 365 dias";
+  const date = new Date(`${space.nextAvailable.date}T12:00:00`).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+  return `${date}, a partir de ${space.nextAvailable.start_time}`;
 }
 
 async function openSpaceForm(space = null) {
@@ -1081,7 +1100,7 @@ onMounted(async () => {
                     <span>·</span> {{ s.floor }}
                   </p>
                   <span class="space-status" :class="{ pending: !s.configured, inactive: s.configured && !s.active }">{{ !s.configured ? 'Configuração pendente' : s.active ? 'Ativo' : 'Inativo' }}</span>
-                  <p class="next-availability"><CalendarDays size="14" /> Próxima disponibilidade: <button class="inline-link" @click="selected = s.id; page = 'calendar'">consultar agenda</button></p>
+                  <p class="next-availability"><CalendarDays size="14" /> Próxima disponibilidade: {{ nextAvailabilityLabel(s) }} <button class="inline-link" @click="selected = s.id; page = 'calendar'">abrir agenda</button></p>
                   <div class="equipment">
                     <span v-for="e in s.equipment.slice(0, 2)" :key="e">{{
                       e
@@ -1117,7 +1136,7 @@ onMounted(async () => {
             <div v-if="filtered.length" class="cards">
               <article v-for="s in filtered" :key="s.id" class="space-card" :class="`room-${s.theme}`" :style="{ '--space-accent': s.color }">
                 <div class="card-image"><img :src="s.image" :alt="`Ilustração de ${s.name}`" /><span class="image-category">{{ s.category }}</span><button v-if="profile === 'Voluntário'" class="favorite" :class="{ saved: favorites.includes(s.id) }" @click="favorite(s.id)" :aria-label="`Alternar favorito ${s.name}`" :aria-pressed="favorites.includes(s.id)"><Heart size="18" /></button></div>
-                <div class="card-body"><div class="card-title"><h3>{{ s.name }}</h3><span class="space-status" :class="{ pending: !s.configured, inactive: s.configured && !s.active }">{{ !s.configured ? 'Configuração pendente' : s.active ? 'Ativo' : 'Inativo' }}</span></div><p><Users size="14" /> {{ s.capacity ? `Até ${s.capacity} pessoas` : 'Capacidade a configurar' }}</p><p><MapPin size="14" /> {{ s.floor }}</p><p class="next-availability"><CalendarDays size="14" /> Próxima disponibilidade: <button class="inline-link" @click="selected = s.id; page = 'calendar'">consultar agenda</button></p><div class="equipment"><span v-for="e in s.equipment" :key="e">{{ e }}</span></div><div class="card-actions"><button class="card-cta" @click="availability(s)">Ver detalhes <ArrowRight size="16" /></button><button class="secondary" @click="selected = s.id; page = 'calendar'">Abrir agenda</button><button v-if="profile === 'Gestor'" class="text-button" @click="openSpaceForm(s)">Configurar</button></div></div>
+                <div class="card-body"><div class="card-title"><h3>{{ s.name }}</h3><span class="space-status" :class="{ pending: !s.configured, inactive: s.configured && !s.active }">{{ !s.configured ? 'Configuração pendente' : s.active ? 'Ativo' : 'Inativo' }}</span></div><p><Users size="14" /> {{ s.capacity ? `Até ${s.capacity} pessoas` : 'Capacidade a configurar' }}</p><p><MapPin size="14" /> {{ s.floor }}</p><p class="next-availability"><CalendarDays size="14" /> Próxima disponibilidade: {{ nextAvailabilityLabel(s) }} <button class="inline-link" @click="selected = s.id; page = 'calendar'">abrir agenda</button></p><div class="equipment"><span v-for="e in s.equipment" :key="e">{{ e }}</span></div><div class="card-actions"><button class="card-cta" @click="availability(s)">Ver detalhes <ArrowRight size="16" /></button><button class="secondary" @click="selected = s.id; page = 'calendar'">Abrir agenda</button><button v-if="profile === 'Gestor'" class="text-button" @click="openSpaceForm(s)">Configurar</button></div></div>
               </article>
             </div>
             <div v-else class="empty"><Search /><h2>Nenhum espaço encontrado</h2><p>Tente outra busca ou ajuste os filtros.</p><button class="primary" @click="query = ''; category = 'Todos'; capacity = 0; equipment = 'Todos'; onlyFavorites = false">Limpar filtros</button></div>

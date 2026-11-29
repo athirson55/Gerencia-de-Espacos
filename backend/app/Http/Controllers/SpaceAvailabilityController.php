@@ -8,6 +8,7 @@ use App\Models\Space;
 use App\Services\SpaceAvailability;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class SpaceAvailabilityController extends Controller
 {
@@ -25,5 +26,20 @@ class SpaceAvailabilityController extends Controller
         $date = CarbonImmutable::createFromFormat('!Y-m-d', $request->validated('data'));
 
         return response()->json(['data' => $availability->forDate($space, $date)]);
+    }
+
+    /** GET /api/espacos/{space}/proxima-disponibilidade */
+    public function next(Request $request, Space $space, SpaceAvailability $availability): JsonResponse
+    {
+        $isGestor = (bool) $request->user()?->currentAccessToken()?->can(Profile::GESTOR);
+
+        abort_if(! $space->is_active && ! $isGestor, 404, 'Espaço não encontrado.');
+
+        return response()->json([
+            'data' => [
+                'space_id' => $space->id,
+                'next_available' => $availability->nextAvailable($space),
+            ],
+        ]);
     }
 }
