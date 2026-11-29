@@ -22,6 +22,7 @@ class AuditLog extends Model
         'user.create' => 'Usuário cadastrado',
         'user.update' => 'Usuário alterado',
         'report.export' => 'Relatório exportado',
+        'space.detail.view' => 'Detalhes de espaço consultados',
         'lgpd.export' => 'Dados pessoais exportados',
         'lgpd.anonymize' => 'Dados pessoais anonimizados',
     ];

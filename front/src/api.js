@@ -112,6 +112,8 @@ export const recentBookings = (params) => get("/reservas/recentes", params); // 
 // ---------- Dashboard ----------
 export const dashboardMetrics = (params) => get("/dashboard/metricas", params);
 export const dashboardRealtime = () => get("/dashboard/agora");
+export const dashboardRooms = (params) => get("/dashboard/salas", params);
+export const roomManagement = (id, params) => get(`/espacos/${id}/gestao`, params);
 
 // ---------- Notificações ----------
 export const notifications = (params) => get("/notificacoes", params);

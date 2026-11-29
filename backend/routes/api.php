@@ -5,6 +5,7 @@ use App\Http\Controllers\AmenityController;
 use App\Http\Controllers\AuditController;
 use App\Http\Controllers\SpaceAvailabilityController;
 use App\Http\Controllers\SpaceController;
+use App\Http\Controllers\SpaceManagementController;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\BookingController;
 use Illuminate\Support\Facades\Schedule;
@@ -72,6 +73,12 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
         ->middleware('profile:gestor,responsavel');
     
     Route::get('dashboard/agora', [DashboardController::class, 'realtime'])
+        ->middleware('profile:gestor,responsavel');
+
+    Route::get('dashboard/salas', [SpaceManagementController::class, 'cards'])
+        ->middleware('profile:gestor,responsavel');
+    Route::get('espacos/{space}/gestao', [SpaceManagementController::class, 'show'])
+        ->whereNumber('space')
         ->middleware('profile:gestor,responsavel');
 
     // Relatórios: "simulação" em JSON e download em CSV (gestor vê tudo; responsável, só os seus espaços)
