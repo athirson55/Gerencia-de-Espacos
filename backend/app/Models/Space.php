@@ -49,4 +49,19 @@ class Space extends Model
     {
         return $this->hasMany(Booking::class);
     }
+
+    public function isConfigured(): bool
+    {
+        return $this->category !== null
+            && $this->capacity !== null
+            && filled($this->location)
+            && $this->responsible_id !== null
+            && $this->opens_at !== null
+            && $this->closes_at !== null
+            && is_array($this->available_days)
+            && $this->available_days !== []
+            && $this->min_advance_days !== null
+            && $this->max_duration_hours !== null
+            && $this->requires_approval !== null;
+    }
 }

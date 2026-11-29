@@ -16,7 +16,7 @@ class StoreSpaceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:255', Rule::unique('spaces', 'name')->whereNull('deleted_at')],
             'category' => ['required', Rule::enum(SpaceCategory::class)],
             'capacity' => ['required', 'integer', 'min:1', 'max:100000'],
             'location' => ['required', 'string', 'max:255'],

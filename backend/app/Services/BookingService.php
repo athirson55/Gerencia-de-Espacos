@@ -225,6 +225,10 @@ class BookingService
     /** Regras de funcionamento do espaço. Erros viram 422 no campo correspondente. */
     private function assertSpaceRules(Space $space, array $data): void
     {
+        if (! $space->isConfigured()) {
+            $this->fail('space_id', 'Este espaço ainda precisa ser configurado pela administração.');
+        }
+
         $date = CarbonImmutable::createFromFormat('!Y-m-d', $data['date']);
         $today = today();
         $now = now();
@@ -267,6 +271,10 @@ class BookingService
     /** O número de pessoas não pode passar da capacidade do espaço. */
     private function assertCapacity(Space $space, int $attendees): void
     {
+        if ($space->capacity === null) {
+            $this->fail('space_id', 'Este espaço ainda precisa ser configurado pela administração.');
+        }
+
         if ($attendees > $space->capacity) {
             $this->fail('attendees', "Este espaço comporta no máximo {$space->capacity} pessoas.");
         }

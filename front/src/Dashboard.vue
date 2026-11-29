@@ -65,7 +65,7 @@ const max = computed(() =>
 );
 const ring = computed(
   () =>
-    `conic-gradient(#3c8b2c 0% ${rate.value}%, var(--input) ${rate.value}% 100%)`,
+    `conic-gradient(var(--cresendo-lilac) 0% ${rate.value}%, var(--input) ${rate.value}% 100%)`,
 );
 
 const today = () => new Date().toLocaleDateString("en-CA");
@@ -233,7 +233,7 @@ function title(id) {
         </p>
         <div class="period-row">
           <span
-            ><i class="period-dot" style="background: #3c8b2c"></i>Espaços em
+            ><i class="period-dot" style="background: var(--cresendo-leaf-deep)"></i>Espaços em
             uso</span
           ><strong>{{ snapshot.spaces_in_use }}</strong>
         </div>

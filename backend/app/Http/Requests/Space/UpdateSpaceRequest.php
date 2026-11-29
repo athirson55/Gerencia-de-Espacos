@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Space;
 
 use Illuminate\Validation\Validator;
+use Illuminate\Validation\Rule;
 
 class UpdateSpaceRequest extends StoreSpaceRequest
 {
@@ -14,6 +15,15 @@ class UpdateSpaceRequest extends StoreSpaceRequest
                 if ($field === 'closes_at') {
                     // "after:opens_at" falharia se só closes_at fosse enviado; checamos em withValidator()
                     $rules = array_values(array_filter($rules, fn ($r) => $r !== 'after:opens_at'));
+                }
+
+                if ($field === 'name') {
+                    $rules = array_map(
+                        fn ($rule) => $rule instanceof \Illuminate\Validation\Rules\Unique
+                            ? Rule::unique('spaces', 'name')->whereNull('deleted_at')->ignore($this->route('space')->id)
+                            : $rule,
+                        $rules,
+                    );
                 }
 
                 return in_array('required', $rules, true) ? array_merge(['sometimes'], $rules) : $rules;
@@ -31,6 +41,10 @@ class UpdateSpaceRequest extends StoreSpaceRequest
             $space = $this->route('space');
             $opens = $this->input('opens_at', substr((string) $space->opens_at, 0, 5));
             $closes = $this->input('closes_at', substr((string) $space->closes_at, 0, 5));
+
+            if ($opens === '' || $closes === '') {
+                return;
+            }
 
             if ($opens >= $closes) {
                 $v->errors()->add('closes_at', 'O horário de fechamento deve ser depois do de abertura.');

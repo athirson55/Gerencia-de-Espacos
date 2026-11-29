@@ -98,6 +98,12 @@ class SpaceController extends Controller
         DB::transaction(function () use ($space, $data) {
             $space->update(collect($data)->except(['amenities', 'rules'])->all());
             $this->syncRelations($space, $data);
+
+            if ($space->is_active && ! $space->isConfigured()) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'is_active' => ['Configure os dados obrigatórios do espaço antes de ativá-lo.'],
+                ]);
+            }
         });
 
         return new SpaceResource($space->fresh(self::RELATIONS));

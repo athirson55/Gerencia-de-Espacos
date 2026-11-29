@@ -15,7 +15,7 @@ class ProductionSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->call([ProfileSeeder::class, AmenitySeeder::class]);
+        $this->call([ProfileSeeder::class, AmenitySeeder::class, CresendoSpacesSeeder::class]);
 
         $email = mb_strtolower(trim((string) env('ADMIN_EMAIL')));
         $password = (string) env('ADMIN_PASSWORD');

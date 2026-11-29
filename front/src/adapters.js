@@ -1,5 +1,10 @@
 // Converte o que a API devolve para o formato que as telas já usam.
 
+import nestRoom from "./assets/sala-ninho.svg";
+import flourishRoom from "./assets/sala-florecer.svg";
+import auroraRoom from "./assets/sala-aurora.svg";
+import genericRoom from "./assets/ambiente-default.svg";
+
 export const PROFILE_LABEL = {
   voluntario: "Voluntário",
   responsavel: "Responsável pelo Espaço",
@@ -15,14 +20,10 @@ const CATEGORY_LABEL = {
 };
 
 // Imagem usada enquanto o espaço não tem foto cadastrada (photo_url vem vazio)
-const unsplash = (id) =>
-  `https://images.unsplash.com/${id}?auto=format&fit=crop&w=900&q=85`;
-const CATEGORY_IMAGE = {
-  sala_de_aula: unsplash("photo-1509062522246-3755977927d7"),
-  auditorio: unsplash("photo-1511578314322-379afb476865"),
-  laboratorio: unsplash("photo-1516321318423-f06f85e504b3"),
-  quadra: unsplash("photo-1546519638-68e109498ffc"),
-  outros: unsplash("photo-1497366754035-f200968a6e72"),
+const ROOM_IDENTITY = {
+  "Sala Ninho": { key: "ninho", color: "#9274B4", image: nestRoom },
+  "Sala Florecer": { key: "florecer", color: "#B7D2C5", image: flourishRoom },
+  "Sala Aurora": { key: "aurora", color: "#EAC66F", image: auroraRoom },
 };
 
 const STATUS_LABEL = {
@@ -40,14 +41,22 @@ const minutes = (t) => {
 };
 
 export function toSpace(s) {
+  const identity = ROOM_IDENTITY[s.name] ?? { key: "ambiente", color: "#9274B4", image: genericRoom };
+  const configured = [s.capacity, s.location, s.responsible?.id, s.opens_at, s.closes_at,
+    s.available_days, s.min_advance_days, s.max_duration_hours, s.requires_approval]
+    .every((value) => value !== null && value !== undefined);
   return {
     id: s.id,
     name: s.name,
     category: CATEGORY_LABEL[s.category] ?? "Outros",
     capacity: s.capacity,
-    floor: s.location,
+    floor: s.location ?? "LocalizaÃ§Ã£o a configurar",
     equipment: (s.amenities ?? []).map((a) => a.name),
-    image: s.photo_url ?? CATEGORY_IMAGE[s.category] ?? CATEGORY_IMAGE.outros,
+    image: s.photo_url ?? identity.image,
+    theme: identity.key,
+    color: identity.color,
+    configured,
+    active: s.is_active,
     description: s.description ?? "",
     rules: s.rules ?? [],
     responsibleId: s.responsible?.id ?? null,

@@ -25,18 +25,19 @@ class SpaceResource extends JsonResource
             'amenities' => AmenityResource::collection($this->whenLoaded('amenities')),
 
             // Regras de funcionamento (usadas na validação das reservas)
-            'opens_at' => substr((string) $this->opens_at, 0, 5),
-            'closes_at' => substr((string) $this->closes_at, 0, 5),
+            'opens_at' => $this->opens_at ? substr((string) $this->opens_at, 0, 5) : null,
+            'closes_at' => $this->closes_at ? substr((string) $this->closes_at, 0, 5) : null,
             'available_days' => $this->available_days,   // ISO: 1=Seg ... 7=Dom
             'min_advance_days' => $this->min_advance_days,
             'max_duration_hours' => $this->max_duration_hours,
             'requires_approval' => $this->requires_approval,
             'is_active' => $this->is_active,
+            'is_configured' => $this->isConfigured(),
 
-            'responsible' => $this->whenLoaded('responsible', fn () => [
+            'responsible' => $this->whenLoaded('responsible', fn () => $this->responsible ? [
                 'id' => $this->responsible->id,
                 'name' => $this->responsible->name,
-            ]),
+            ] : null),
             // "Regras de Uso" da tela de detalhes
             'rules' => $this->whenLoaded('rules', fn () => $this->rules->pluck('description')->values()),
         ];

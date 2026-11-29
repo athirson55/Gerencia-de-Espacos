@@ -2,10 +2,7 @@
 
 namespace Database\Seeders;
 
-use App\Enums\SpaceCategory;
-use App\Models\Amenity;
 use App\Models\Profile;
-use App\Models\Space;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
@@ -34,37 +31,6 @@ class DatabaseSeeder extends Seeder
             Profile::where('slug', Profile::VOLUNTARIO)->pluck('id')
         );
 
-        // Espaços de exemplo
-        $sala = Space::firstOrCreate(['name' => 'Sala 101'], [
-            'category' => SpaceCategory::SalaDeAula, 'capacity' => 30,
-            'location' => 'Bloco A, 1º andar',
-            'description' => 'Sala equipada com projetor e ar-condicionado.',
-            'responsible_id' => $responsavel->id,
-            'available_days' => [1, 2, 3, 4, 5],
-            'min_advance_days' => 1, 'max_duration_hours' => 4,
-            'requires_approval' => false,
-        ]);
-        $sala->amenities()->syncWithoutDetaching(
-            Amenity::whereIn('name', ['Projetor', 'Ar-condicionado', 'Wi-Fi'])->pluck('id')
-        );
-        if ($sala->rules()->count() === 0) {
-            $sala->rules()->createMany([
-                ['description' => 'Manter o ambiente limpo', 'position' => 1],
-                ['description' => 'Respeitar o horário de reserva', 'position' => 2],
-                ['description' => 'Não é permitido o consumo de alimentos no ambiente', 'position' => 3],
-            ]);
-        }
-
-        $aud = Space::firstOrCreate(['name' => 'Auditório'], [
-            'category' => SpaceCategory::Auditorio, 'capacity' => 200,
-            'location' => 'Bloco B, térreo',
-            'responsible_id' => $responsavel->id,
-            'available_days' => [1, 2, 3, 4, 5, 6],
-            'min_advance_days' => 3, 'max_duration_hours' => 6,
-            'requires_approval' => true,
-        ]);
-        $aud->amenities()->syncWithoutDetaching(
-            Amenity::whereIn('name', ['Projetor', 'Som ambiente', 'Ar-condicionado'])->pluck('id')
-        );
+        $this->call(CresendoSpacesSeeder::class);
     }
 }

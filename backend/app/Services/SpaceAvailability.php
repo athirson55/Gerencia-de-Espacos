@@ -17,8 +17,8 @@ class SpaceAvailability
         $date = $date->copy()->startOfDay();
         $today = today();
 
-        $opens = $this->toMinutes((string) $space->opens_at);
-        $closes = $this->toMinutes((string) $space->closes_at);
+        $opens = $space->opens_at ? $this->toMinutes((string) $space->opens_at) : null;
+        $closes = $space->closes_at ? $this->toMinutes((string) $space->closes_at) : null;
 
         $result = [
             'space_id' => $space->id,
@@ -28,8 +28,8 @@ class SpaceAvailability
             'available' => false,
             'reason' => null,
             'message' => null,
-            'opens_at' => $this->format($opens),
-            'closes_at' => $this->format($closes),
+            'opens_at' => $opens === null ? null : $this->format($opens),
+            'closes_at' => $closes === null ? null : $this->format($closes),
             'max_duration_hours' => $space->max_duration_hours,
             'min_advance_days' => $space->min_advance_days,
             'requires_approval' => $space->requires_approval,
@@ -39,6 +39,10 @@ class SpaceAvailability
 
         if (! $space->is_active) {
             return $this->closed($result, 'espaco_inativo', 'Este espaço está inativo.');
+        }
+
+        if (! $space->isConfigured() || $opens === null || $closes === null) {
+            return $this->closed($result, 'configuracao_pendente', 'Este espaço ainda precisa ser configurado pela administração.');
         }
 
         if ($date->lt($today)) {
