@@ -40,7 +40,21 @@ const previewSpace =
   new URLSearchParams(window.location.search).get("preview") === "create-space";
 const page = ref(previewSpace ? "create-space" : "login");
 const sidebarOpen = ref(false);
-const profile = ref(previewSpace ? "Gestor" : "Voluntário");
+const profile = ref(previewSpace ? "Gestor" : "Profissional");
+const userPermissions = ref([]);
+const hasPermission = (permission) => userPermissions.value.includes(permission);
+const isEmployee = computed(() => profile.value === "Funcionário autorizado");
+const canViewSpaces = computed(() => ["Gestor", PROFILE_LABEL.responsavel, PROFILE_LABEL.voluntario].includes(profile.value) || hasPermission("spaces.view") || hasPermission("spaces.manage"));
+const canManageSpaces = computed(() => profile.value === "Gestor" || hasPermission("spaces.manage"));
+const canCreateBookings = computed(() => [PROFILE_LABEL.voluntario, PROFILE_LABEL.responsavel].includes(profile.value) || hasPermission("bookings.create"));
+const canViewBookings = computed(() => ["Gestor", PROFILE_LABEL.responsavel].includes(profile.value) || ["bookings.view", "bookings.review", "bookings.cancel", "bookings.people.view"].some(hasPermission));
+const canViewOwnBookings = computed(() => profile.value === "Profissional" || (isEmployee.value && hasPermission("bookings.create")));
+const canViewRoomPeople = computed(() => ["Gestor", "Responsável pelo Espaço"].includes(profile.value) || hasPermission("bookings.people.view"));
+const canDashboard = computed(() => ["Gestor", "Responsável pelo Espaço"].includes(profile.value) || hasPermission("dashboard.view"));
+const canAdministerUsers = computed(() => profile.value === "Gestor");
+const canReports = computed(() => profile.value === "Gestor" || hasPermission("reports.view"));
+const canReviewBookings = computed(() => profile.value === "Responsável pelo Espaço" || hasPermission("bookings.review"));
+const canCancelBookings = computed(() => ["Profissional", "Responsável pelo Espaço"].includes(profile.value) || hasPermission("bookings.cancel"));
 const name = ref("");
 const email = ref("");
 const password = ref("");
@@ -95,7 +109,7 @@ const editingSpaceId = ref(null);
 const equipmentOptions = computed(() => [...new Set(spaces.flatMap((space) => space.equipment))].sort());
 
 function handleSidebarLogo() {
-  page.value = "home";
+  page.value = canDashboard.value || profile.value === "Profissional" ? "home" : canViewSpaces.value ? "spaces" : canViewBookings.value || canViewOwnBookings.value ? "reservations" : "notifications";
 }
 
 function showSidebar() {
@@ -119,7 +133,7 @@ function loadData(key, initialValue) {
 }
 
 const visibleSpaces = computed(() => {
-  if (profile.value === "Responsável pelo Espaço") {
+  if (profile.value === "Responsável pelo Espaço" || isEmployee.value) {
     return spaces.filter((space) => space.responsibleId === userId.value);
   }
   return spaces;
@@ -182,7 +196,7 @@ const week = computed(() => {
 const scopedRecords = computed(() => records.value);
 
 const shownRecords = computed(() => {
-  if (profile.value === "Voluntário")
+  if (profile.value === "Profissional")
     return scopedRecords.value.filter((reservation) => {
       const active =
         ["Pendente", "Confirmada"].includes(reservation.status) &&
@@ -320,6 +334,7 @@ async function enterApp(user, slug) {
   name.value = user.name;
   userId.value = user.id;
   profile.value = PROFILE_LABEL[slug];
+  userPermissions.value = user.permissions ?? [];
   password.value = "";
   onlyFavorites.value = false;
   query.value = "";
@@ -328,7 +343,7 @@ async function enterApp(user, slug) {
   equipment.value = "Todos";
   statusFilter.value = "Todos";
   await loadAll();
-  page.value = "home";
+  page.value = canDashboard.value || profile.value === "Profissional" ? "home" : canViewSpaces.value ? "spaces" : canViewBookings.value || canViewOwnBookings.value ? "reservations" : "notifications";
 }
 
 async function logout() {
@@ -339,6 +354,7 @@ async function logout() {
   pendingProfiles.value = [];
   availabilityData.value = null;
   userId.value = null;
+  userPermissions.value = [];
   loadError.value = "";
   email.value = "";
   password.value = "";
@@ -370,7 +386,7 @@ function nextAvailabilityLabel(space) {
 }
 
 async function openSpaceForm(space = null) {
-  if (profile.value !== "Gestor") return;
+  if (!canManageSpaces.value) return;
   Object.assign(spaceForm, emptySpaceForm());
   editingSpaceId.value = space?.id ?? null;
   spaceFormErrors.value = {};
@@ -399,11 +415,12 @@ async function openSpaceForm(space = null) {
 async function loadSpaceFormOptions() {
   if (previewSpace) return;
   try {
-    const [people, items] = await Promise.all([
+    const [roomManagers, employees, items] = await Promise.all([
       api.users({ profile: "responsavel", status: "ativos", per_page: 100 }),
+      api.users({ profile: "funcionario", status: "ativos", per_page: 100 }),
       api.amenities(),
     ]);
-    responsibleOptions.value = people.data;
+    responsibleOptions.value = [...roomManagers.data, ...employees.data];
     amenityOptions.value = items.data;
   } catch (e) {
     spaceFormMessage.value = api.errorMessage(e);
@@ -416,7 +433,7 @@ function cancelSpaceForm() {
 }
 
 async function submitSpace() {
-  if (profile.value !== "Gestor" || savingSpace.value) return;
+  if (!canManageSpaces.value || savingSpace.value) return;
   const errors = {};
   if (!spaceForm.name.trim()) errors.name = "Informe o nome do espaço.";
   if (!spaceForm.category) errors.category = "Escolha uma categoria.";
@@ -484,17 +501,21 @@ async function submitSpace() {
 }
 
 async function loadRecords() {
-  const response =
-    profile.value === "Voluntário"
-      ? await api.myBookings({ per_page: 100 })
-      : await api.recentBookings({ per_page: 200 });
-  records.value = response.data.map((b) => toRecord(b, name.value));
+  if (canViewBookings.value) {
+    const response = await api.recentBookings({ per_page: 200 });
+    records.value = response.data.map((b) => toRecord(b));
+  } else if (canViewOwnBookings.value) {
+    const response = await api.myBookings({ per_page: 100 });
+    records.value = response.data.map((b) => toRecord(b, name.value));
+  } else {
+    records.value = [];
+  }
 }
 
 async function loadAll() {
   loadError.value = "";
   try {
-    await loadSpaces(); // espaços primeiro: as listas de reservas dependem deles
+    if (canViewSpaces.value) await loadSpaces(); // espaços primeiro: as listas de reservas dependem deles
     await loadRecords();
     await loadNotifications();
   } catch (e) {
@@ -597,14 +618,12 @@ async function requestBooking() {
       end_time: endTime.value,
       activity: activity.value.trim(),
       attendees: Number(attendees.value),
-      notes: notes.value.trim() || null,
     });
     selectedSlot.value = null;
     startTime.value = "";
     endTime.value = "";
     activity.value = "";
     attendees.value = null;
-    notes.value = "";
     bookingMessage.value =
       response.data.status === "pendente"
         ? "Solicitação enviada. Acompanhe o status em suas reservas."
@@ -653,7 +672,6 @@ async function loadReportData() {
   }
 }
 
-const notes = ref("");
 const attendees = ref(null);
 const reservationTab = ref("Ativas");
 const resultMessage = ref("");
@@ -881,6 +899,7 @@ onMounted(async () => {
             }}</span>
           </button>
           <button
+            v-if="canDashboard || profile === 'Profissional'"
             :class="{ active: page === 'home' }"
             @click="
               page = 'home';
@@ -889,6 +908,7 @@ onMounted(async () => {
           >
             <House /> Início</button
           ><button
+            v-if="canViewSpaces"
             :class="{ active: page === 'spaces' && !onlyFavorites }"
             @click="
               page = 'spaces';
@@ -900,12 +920,13 @@ onMounted(async () => {
               visibleSpaces.length.toString().padStart(2, "0")
             }}</span></button
           ><button
+            v-if="canViewSpaces"
             :class="{ active: page === 'calendar' }"
             @click="page = 'calendar'"
           >
             <CalendarDays /> Disponibilidade</button
           ><button
-            v-if="profile === 'Voluntário'"
+            v-if="profile === 'Profissional'"
             :class="{ active: page === 'spaces' && onlyFavorites }"
             @click="
               page = 'spaces';
@@ -917,23 +938,27 @@ onMounted(async () => {
               favorites.length.toString().padStart(2, "0")
             }}</span></button
           ><button
+            v-if="canViewBookings || canViewOwnBookings"
             :class="{ active: page === 'reservations' }"
             @click="page = 'reservations'"
           >
             <CalendarDays />
             {{
-              profile === "Voluntário"
+              profile === "Profissional"
                 ? "Minhas reservas"
                 : profile === "Gestor"
                   ? "Reservas globais"
                   : "Solicitações"
             }}</button
-          ><template v-if="profile === 'Gestor'"
+          ><template v-if="canReports"
             ><button
+              v-if="canReports"
               :class="{ active: page === 'reports' }"
               @click="page = 'reports'"
             >
               <Monitor /> Relatórios e indicadores</button
+            ></template
+          ><template v-if="canAdministerUsers"
             ><button
               :class="{ active: page === 'admin' }"
               @click="page = 'admin'"
@@ -974,11 +999,13 @@ onMounted(async () => {
         <main id="main-content" class="content">
           <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
           <Dashboard
-            v-if="page === 'home' && profile !== 'Voluntário'"
+            v-if="page === 'home' && profile !== 'Profissional' && canDashboard"
             :spaces="visibleSpaces"
             :records="scopedRecords"
             :profile="profile"
-          /><template v-if="page === 'home' && profile === 'Voluntário'">
+            :can-room-details="canViewRoomPeople"
+            :can-booking-calendar="canViewBookings"
+          /><template v-if="page === 'home' && profile === 'Profissional'">
             <div class="page-heading">
               <div>
                 <span class="eyebrow">BEM-VINDO AO SEU ESPAÇO</span>
@@ -1110,7 +1137,7 @@ onMounted(async () => {
                     Ver detalhes <ArrowRight size="16" />
                   </button>
                   <button class="secondary card-agenda" @click="selected = s.id; page = 'calendar'">Abrir agenda</button>
-                  <button v-if="profile === 'Gestor'" class="text-button" @click="openSpaceForm(s)">Configurar espaço</button>
+                  <button v-if="canManageSpaces" class="text-button" @click="openSpaceForm(s)">Configurar espaço</button>
                 </div>
               </article>
             </div>
@@ -1124,7 +1151,7 @@ onMounted(async () => {
               </div>
               <div class="space-heading-actions">
                 <span class="result-count">{{ filtered.length }} espaços encontrados</span>
-                <button v-if="profile === 'Gestor' && !onlyFavorites" class="primary" @click="openSpaceForm"><Plus size="17" /> Cadastrar espaço</button>
+                <button v-if="canManageSpaces && !onlyFavorites" class="primary" @click="openSpaceForm"><Plus size="17" /> Cadastrar espaço</button>
               </div>
             </div>
             <section class="filters">
@@ -1135,13 +1162,13 @@ onMounted(async () => {
             <div class="tabs"><button v-for="c in ['Todos', 'Salas', 'Auditórios', 'Quadras', 'Laboratórios', 'Outros']" :key="c" :class="{ selected: category === c }" @click="category = c">{{ c }} <small>{{ c === 'Todos' ? spaces.length : spaces.filter(s => s.category === c).length }}</small></button></div>
             <div v-if="filtered.length" class="cards">
               <article v-for="s in filtered" :key="s.id" class="space-card" :class="`room-${s.theme}`" :style="{ '--space-accent': s.color }">
-                <div class="card-image"><img :src="s.image" :alt="`Ilustração de ${s.name}`" /><span class="image-category">{{ s.category }}</span><button v-if="profile === 'Voluntário'" class="favorite" :class="{ saved: favorites.includes(s.id) }" @click="favorite(s.id)" :aria-label="`Alternar favorito ${s.name}`" :aria-pressed="favorites.includes(s.id)"><Heart size="18" /></button></div>
+                <div class="card-image"><img :src="s.image" :alt="`Ilustração de ${s.name}`" /><span class="image-category">{{ s.category }}</span><button v-if="profile === 'Profissional'" class="favorite" :class="{ saved: favorites.includes(s.id) }" @click="favorite(s.id)" :aria-label="`Alternar favorito ${s.name}`" :aria-pressed="favorites.includes(s.id)"><Heart size="18" /></button></div>
                 <div class="card-body"><div class="card-title"><h3>{{ s.name }}</h3><span class="space-status" :class="{ pending: !s.configured, inactive: s.configured && !s.active }">{{ !s.configured ? 'Configuração pendente' : s.active ? 'Ativo' : 'Inativo' }}</span></div><p><Users size="14" /> {{ s.capacity ? `Até ${s.capacity} pessoas` : 'Capacidade a configurar' }}</p><p><MapPin size="14" /> {{ s.floor }}</p><p class="next-availability"><CalendarDays size="14" /> Próxima disponibilidade: {{ nextAvailabilityLabel(s) }} <button class="inline-link" @click="selected = s.id; page = 'calendar'">abrir agenda</button></p><div class="equipment"><span v-for="e in s.equipment" :key="e">{{ e }}</span></div><div class="card-actions"><button class="card-cta" @click="availability(s)">Ver detalhes <ArrowRight size="16" /></button><button class="secondary" @click="selected = s.id; page = 'calendar'">Abrir agenda</button><button v-if="profile === 'Gestor'" class="text-button" @click="openSpaceForm(s)">Configurar</button></div></div>
               </article>
             </div>
             <div v-else class="empty"><Search /><h2>Nenhum espaço encontrado</h2><p>Tente outra busca ou ajuste os filtros.</p><button class="primary" @click="query = ''; category = 'Todos'; capacity = 0; equipment = 'Todos'; onlyFavorites = false">Limpar filtros</button></div>
           </template>
-          <template v-if="page === 'create-space' && profile === 'Gestor'">
+              <template v-if="page === 'create-space' && canManageSpaces">
             <div class="page-heading">
               <div>
                 <span class="eyebrow">GESTÃO DE AMBIENTES</span>
@@ -1305,12 +1332,11 @@ onMounted(async () => {
                   <li>Tempo máximo de uso: {{ current.maxDurationHours }} horas.</li>
                   <li>Funcionamento: {{ current.opensAt }} às {{ current.closesAt }}.</li>
                 </ul>
-              <button
+              <button v-if="canCreateBookings"
                 class="primary"
                 @click="
                   page = 'booking';
                   selectedSlot = null;
-                  notes = '';
                   bookingMessage = '';
                 "
               >
@@ -1320,7 +1346,7 @@ onMounted(async () => {
               </button>
             </div>
           </template>
-          <template v-if="page === 'booking'">
+          <template v-if="page === 'booking' && canCreateBookings">
             <button class="text-button" @click="page = 'details'">
               ← Detalhes do espaço
             </button>
@@ -1371,13 +1397,6 @@ onMounted(async () => {
                   min="1"
                   :max="current.capacity"
                   placeholder="Ex.: 25" /></label
-              ><label
-                >Observações (opcional)<textarea
-                  v-model="notes"
-                  maxlength="500"
-                  rows="4"
-                  placeholder="Informe necessidades para a atividade"
-                ></textarea></label
               ><button class="primary" :disabled="savingBooking || !!availabilityError">{{ savingBooking ? 'Enviando…' : 'Enviar solicitação' }}</button>
               <p v-if="bookingMessage" role="status">{{ bookingMessage }}</p>
             </form>
@@ -1580,7 +1599,7 @@ onMounted(async () => {
                     placeholder="Ex.: Reunião de estudos"
                     required
                     maxlength="120"
-                  /><label for="attendees">Quantidade de pessoas</label
+                  /><small class="help">Use apenas finalidade logÃ­stica, sem nomes de crianÃ§as ou dados clÃ­nicos.</small><label for="attendees">Quantidade de pessoas</label
                 ><input
                   id="attendees"
                   type="number"
@@ -1604,7 +1623,7 @@ onMounted(async () => {
               <p>Conecte-se à API e cadastre ou carregue espaços para visualizar a disponibilidade.</p>
             </div>
           </template>
-          <template v-if="page === 'home' && profile !== 'Voluntário'">
+          <template v-if="page === 'home' && profile !== 'Profissional'">
             <div class="page-heading">
               <div>
                 <span class="eyebrow">{{
@@ -1708,7 +1727,6 @@ onMounted(async () => {
                   />
                   <h3>{{ r.activity }}</h3>
                   <p v-if="r.attendees">Pessoas previstas: {{ r.attendees }}</p>
-                  <p v-if="r.notes">Observações: {{ r.notes }}</p>
                   <p>
                     {{ spaceName(r.space) }} · {{ shortDate(r.date) }} ·
                     {{ reservationTime(r) }}
@@ -1771,7 +1789,7 @@ onMounted(async () => {
                 <span class="eyebrow">ACOMPANHAMENTO DA AGENDA</span>
                 <h1>
                   {{
-                    profile === "Voluntário"
+                    profile === "Profissional"
                       ? "Minhas reservas"
                       : profile === "Gestor"
                         ? "Reservas globais"
@@ -1780,14 +1798,14 @@ onMounted(async () => {
                 </h1>
                 <p>
                   {{
-                    profile === "Voluntário"
+                    profile === "Profissional"
                       ? "Acompanhe suas solicitações e os próximos encontros."
                       : "Consulte responsáveis, atividades e situação de cada reserva."
                   }}
                 </p>
               </div>
               <button
-                v-if="profile === 'Voluntário'"
+                v-if="profile === 'Profissional'"
                 class="primary"
                 @click="
                   page = 'spaces';
@@ -1797,7 +1815,7 @@ onMounted(async () => {
                 Encontrar espaço <ArrowRight size="17" />
               </button>
             </div>
-            <div v-if="profile === 'Voluntário'" class="tabs">
+            <div v-if="profile === 'Profissional'" class="tabs">
               <button
                 v-for="tab in ['Ativas', 'Histórico']"
                 :key="tab"
@@ -1833,12 +1851,11 @@ onMounted(async () => {
                     :alt="spaceName(r.space)"
                   />
                   <h3>{{ r.activity }}</h3>
-                  <p v-if="r.notes">Observações: {{ r.notes }}</p>
                   <p>
                     {{ spaceName(r.space) }} · {{ shortDate(r.date) }} ·
                     {{ reservationTime(r) }}
                   </p>
-                  <small v-if="profile !== 'Voluntário'"
+                  <small v-if="profile !== 'Profissional'"
                     >Responsável pela reserva: {{ r.owner }}</small
                   >
                 </div>
@@ -1846,7 +1863,7 @@ onMounted(async () => {
                   <span class="reservation-status" :class="r.status">{{
                     r.status
                   }}</span><template
-                    v-if="profile === 'Responsável pelo Espaço' && r.status === 'Pendente'"
+                  v-if="canReviewBookings && r.status === 'Pendente'"
                     ><button
                       class="secondary"
                       @click="changeStatus(r, 'Recusada')"
@@ -1861,7 +1878,7 @@ onMounted(async () => {
                   ><button
                     v-if="
                       ['Pendente', 'Confirmada'].includes(r.status) &&
-                      profile !== 'Responsável pelo Espaço'
+                      canCancelBookings
                     "
                     class="secondary"
                     @click="changeStatus(r, 'Cancelada')"
@@ -1877,7 +1894,7 @@ onMounted(async () => {
               </div>
             </div>
           </template>
-          <template v-if="page === 'reports' && profile === 'Gestor'">
+          <template v-if="page === 'reports' && canReports">
             <div class="page-heading">
               <div>
                 <span class="eyebrow">RELATÓRIOS E ANÁLISES</span>

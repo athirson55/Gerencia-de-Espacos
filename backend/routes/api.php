@@ -28,38 +28,41 @@ Route::prefix('auth')->group(function () {
 
 Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class])->group(function () {
     // Consulta de espaços: qualquer perfil (token de seleção de perfil não passa)
-    Route::middleware('profile:voluntario,responsavel,gestor')
+    Route::middleware('permission:spaces.view,gestor,responsavel,voluntario')
         ->apiResource('espacos', SpaceController::class)
         ->only(['index', 'show'])
         ->parameters(['espacos' => 'space']);
 
     // Equipamentos disponíveis para os espaços (Wi-Fi, Projetor...): qualquer perfil
     Route::get('recursos', [AmenityController::class, 'index'])
-        ->middleware('profile:voluntario,responsavel,gestor');
+        ->middleware('permission:spaces.view,gestor,responsavel,voluntario');
 
     // Disponibilidade por espaço e data: GET /espacos/{id}/disponibilidade?data=YYYY-MM-DD
     Route::get('espacos/{space}/disponibilidade', SpaceAvailabilityController::class)
-        ->middleware('profile:voluntario,responsavel,gestor');
+        ->middleware('permission:spaces.view,gestor,responsavel,voluntario');
     Route::get('espacos/{space}/proxima-disponibilidade', [SpaceAvailabilityController::class, 'next'])
-        ->middleware('profile:voluntario,responsavel,gestor');
+        ->middleware('permission:spaces.view,gestor,responsavel,voluntario');
 
     // Cadastro / edição / exclusão: só gestor
-    Route::middleware('profile:gestor')
+    Route::middleware('permission:spaces.manage,gestor')
         ->apiResource('espacos', SpaceController::class)
         ->only(['store', 'update', 'destroy'])
         ->parameters(['espacos' => 'space']);
 
     // Reservas: voluntário e responsável solicitam, alteram, cancelam e acompanham (gestor só observa)
-    Route::middleware('profile:voluntario,responsavel')->group(function () {
-        Route::post('reservas', [BookingController::class, 'store']);
+    Route::middleware('profile:voluntario,responsavel,funcionario')->group(function () {
         Route::get('minhas-reservas', [BookingController::class, 'mine']);
         Route::patch('reservas/{booking}', [BookingController::class, 'update'])->whereNumber('booking');
-        Route::delete('reservas/{booking}', [BookingController::class, 'destroy'])->whereNumber('booking');
     });
+    Route::post('reservas', [BookingController::class, 'store'])
+        ->middleware('permission:bookings.create,voluntario,responsavel');
+    Route::delete('reservas/{booking}', [BookingController::class, 'destroy'])
+        ->middleware('permission:bookings.cancel,voluntario,responsavel')
+        ->whereNumber('booking');
 
     // Painel web: gestor vê todas; responsável, só as dos seus espaços
     Route::get('reservas/recentes', [BookingController::class, 'recent'])
-        ->middleware('profile:gestor,responsavel');
+        ->middleware('permission:bookings.view,gestor,responsavel');
 
     Schedule::command('bookings:send-reminders')->everyMinute();
 
@@ -70,19 +73,19 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
 
     // Dashboard: gestor vê tudo; responsável, só os seus espaços
     Route::get('dashboard/metricas', [DashboardController::class, 'metrics'])
-        ->middleware('profile:gestor,responsavel');
+        ->middleware('permission:dashboard.view,gestor,responsavel');
     
     Route::get('dashboard/agora', [DashboardController::class, 'realtime'])
-        ->middleware('profile:gestor,responsavel');
+        ->middleware('permission:dashboard.view,gestor,responsavel');
 
     Route::get('dashboard/salas', [SpaceManagementController::class, 'cards'])
-        ->middleware('profile:gestor,responsavel');
+        ->middleware('permission:dashboard.view,gestor,responsavel');
     Route::get('espacos/{space}/gestao', [SpaceManagementController::class, 'show'])
         ->whereNumber('space')
-        ->middleware('profile:gestor,responsavel');
+        ->middleware('permission:bookings.people.view,gestor,responsavel');
 
     // Relatórios: "simulação" em JSON e download em CSV (gestor vê tudo; responsável, só os seus espaços)
-    Route::middleware('profile:gestor,responsavel')->prefix('relatorios')->group(function () {
+    Route::middleware('permission:reports.view,gestor,responsavel')->prefix('relatorios')->group(function () {
         Route::get('{tipo}', [ReportController::class, 'preview'])->whereIn('tipo', ['reservas', 'ocupacao']);
         Route::get('{tipo}/exportar', [ReportController::class, 'export'])->whereIn('tipo', ['reservas', 'ocupacao']);
     });
@@ -92,6 +95,7 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
         Route::get('/', [UserController::class, 'index']);
         Route::post('/', [UserController::class, 'store']);
         Route::patch('{user}', [UserController::class, 'update'])->whereNumber('user');
+        Route::get('{user}/locacoes', [UserController::class, 'bookings'])->whereNumber('user');
     });
 
     // Auditoria: só o gestor
@@ -105,7 +109,7 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
     });
 
         // Aprovação das solicitações: só o responsável pelo espaço (o gestor apenas observa)
-    Route::middleware('profile:responsavel')->group(function () {
+    Route::middleware('permission:bookings.review,responsavel')->group(function () {
         Route::patch('reservas/{booking}/aprovar', [BookingController::class, 'approve'])->whereNumber('booking');
         Route::patch('reservas/{booking}/recusar', [BookingController::class, 'reject'])->whereNumber('booking');
     });

@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import * as api from "./api";
 import { toRecord } from "./adapters";
 
-const props = defineProps(["spaces", "records"]);
+const props = defineProps({ spaces: Array, records: Array, canRoomDetails: { type: Boolean, default: true }, canBookingCalendar: { type: Boolean, default: true } });
 
 const localISO = (date) => {
   const year = date.getFullYear();
@@ -68,7 +68,7 @@ async function loadRoomCards() {
 }
 
 async function loadRoomDetail() {
-  if (!selectedRoomId.value) return;
+  if (!selectedRoomId.value || !props.canRoomDetails) return;
   const request = ++roomRequest;
   roomLoading.value = true;
   const params = {
@@ -243,6 +243,7 @@ const periodError = ref("");
 let requestId = 0;
 
 async function loadPeriod() {
+  if (!props.canBookingCalendar) return;
   const current = ++requestId;
   const from = dates.value[0];
   const to = dates.value[dates.value.length - 1];
@@ -371,7 +372,6 @@ function roomDateLabel(value) {
       </section>
       <section v-if="roomTab === 'people'" class="management-panel">
         <div class="section-title"><h3>Pessoas e reservas</h3><span>{{ roomDetail.bookings.meta.total }} registros no período</span></div>
-        <p class="room-data-note">O cadastro atual associa a reserva ao solicitante. Não há vínculo persistido com criança ou profissional do atendimento, então esses dados não são presumidos nem exibidos como se estivessem cadastrados.</p>
         <div class="room-people-filters"><label>Buscar solicitante <input v-model="roomSearch" type="search" placeholder="Nome da pessoa" /></label><label>Situação <select v-model="roomStatus"><option value="">Todas</option><option value="pendente">Pendente</option><option value="confirmada">Confirmada</option><option value="em_andamento">Em andamento</option><option value="concluida">Concluída</option><option value="recusada">Recusada</option><option value="cancelada">Cancelada</option></select></label></div>
         <div class="room-booking-list">
           <article v-for="booking in roomDetail.bookings.data" :key="booking.id" tabindex="0" role="button" :aria-label="`Abrir reserva de ${booking.requester?.name || 'solicitante'}`" @click="selectedBooking = booking" @keydown.enter="selectedBooking = booking">
@@ -439,7 +439,7 @@ function roomDateLabel(value) {
       <p v-if="roomCardsError" class="error" role="alert">{{ roomCardsError }}</p>
       <p v-else-if="!roomCards.length" class="feedback">Nenhuma sala disponível para este perfil.</p>
       <div v-else class="room-dashboard-cards">
-        <article v-for="room in roomCards" :key="room.id" class="room-dashboard-card" :style="{ '--room-accent': roomAccent(room) }" tabindex="0" role="button" :aria-label="`Abrir detalhes de ${room.name}`" @click="openRoom(room.id)" @keydown.enter="openRoom(room.id)" @keydown.space.prevent="openRoom(room.id)">
+        <article v-for="room in roomCards" :key="room.id" class="room-dashboard-card" :style="{ '--room-accent': roomAccent(room) }" :tabindex="canRoomDetails ? 0 : -1" :role="canRoomDetails ? 'button' : 'article'" :aria-label="`Abrir detalhes de ${room.name}`" :aria-disabled="!canRoomDetails" @click="canRoomDetails && openRoom(room.id)" @keydown.enter="canRoomDetails && openRoom(room.id)" @keydown.space.prevent="canRoomDetails && openRoom(room.id)">
           <img :src="roomImage(room)" :alt="`Ilustração de ${room.name}`" />
           <div class="room-dashboard-card-content">
             <div class="section-title"><h3>{{ room.name }}</h3><span class="space-status" :class="{ pending: room.status === 'configuracao_pendente', inactive: room.status === 'inativa' }">{{ roomStatusLabel(room.status) }}</span></div>
@@ -539,7 +539,7 @@ function roomDateLabel(value) {
         </div>
       </section>
     </div>
-    <section class="management-panel">
+    <section v-if="canBookingCalendar" class="management-panel">
       <div class="section-title">
         <h2>Reservas do período</h2>
         <div class="tabs">

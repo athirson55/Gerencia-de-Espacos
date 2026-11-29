@@ -9,6 +9,7 @@ use App\Http\Requests\Space\UpdateSpaceRequest;
 use App\Http\Resources\SpaceResource;
 use App\Models\Profile;
 use App\Models\Space;
+use App\Support\AccessPermission;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -45,6 +46,9 @@ class SpaceController extends Controller
 
         if (! $this->isGestor($request)) {
             $query->where('is_active', true);
+            if ($request->user()?->currentAccessToken()?->can(Profile::FUNCIONARIO)) {
+                $query->where('responsible_id', $request->user()->id);
+            }
         }
 
         $query
@@ -69,6 +73,10 @@ class SpaceController extends Controller
     public function show(Request $request, Space $space): SpaceResource
     {
         abort_if(! $space->is_active && ! $this->isGestor($request), 404, 'Espaço não encontrado.');
+        if ($request->user()?->currentAccessToken()?->can(Profile::FUNCIONARIO)) {
+            abort_if((int) $space->responsible_id !== (int) $request->user()->id
+                || (! $request->user()->hasPermission(AccessPermission::SPACES_VIEW) && ! $request->user()->hasPermission(AccessPermission::SPACES_MANAGE)), 404, 'Espaço não encontrado.');
+        }
 
         return new SpaceResource($space->load(self::RELATIONS));
     }

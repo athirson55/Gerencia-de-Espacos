@@ -142,14 +142,18 @@ class BookingManagementTest extends TestCase
         $this->assertDatabaseHas('bookings', ['id' => $mine->id, 'start_time' => '10:00']);
     }
 
-    public function test_changing_only_activity_or_notes_skips_schedule_rules(): void
+    public function test_changing_only_activity_skips_schedule_rules_and_free_text_notes_are_rejected(): void
     {
         // Hoje às 14h: já viola a antecedência mínima, mas existe e ainda não começou
         $booking = $this->booking(['date' => '2026-11-09', 'start_time' => '14:00', 'end_time' => '15:00']);
 
-        $this->patchBooking($booking, ['activity' => 'Novo título', 'attendees' => 10, 'notes' => null])
+        $this->patchBooking($booking, ['activity' => 'Novo título', 'attendees' => 10])
             ->assertOk()
             ->assertJsonPath('data.activity', 'Novo título');
+
+        $this->patchBooking($booking, ['notes' => 'clinical information'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('notes');
     }
 
     public function test_schedule_change_on_approval_space_goes_back_to_pending(): void

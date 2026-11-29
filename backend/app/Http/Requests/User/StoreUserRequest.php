@@ -4,8 +4,10 @@ namespace App\Http\Requests\User;
 
 use App\Models\Profile;
 use App\Rules\ValidCpf;
+use App\Support\AccessPermission;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreUserRequest extends FormRequest
 {
@@ -33,8 +35,22 @@ class StoreUserRequest extends FormRequest
             'password' => ['required', 'string', 'min:8', 'max:72'],
             'profiles' => ['required', 'array', 'min:1'],
             // O perfil de gestor não é concedido pela API
-            'profiles.*' => ['string', 'distinct', Rule::in([Profile::VOLUNTARIO, Profile::RESPONSAVEL])],
+            'phone' => ['nullable', 'string', 'max:20'],
+            'specialty' => ['nullable', 'string', 'max:120'],
+            'professional_registration' => ['nullable', 'string', 'max:80', Rule::unique('users', 'professional_registration')],
+            'permissions' => ['sometimes', 'array'],
+            'permissions.*' => ['string', 'distinct', Rule::in(array_keys(AccessPermission::options()))],
+            'profiles.*' => ['string', 'distinct', Rule::in([Profile::VOLUNTARIO, Profile::RESPONSAVEL, Profile::FUNCIONARIO])],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator) {
+            if ($this->filled('permissions') && ! in_array(Profile::FUNCIONARIO, $this->input('profiles', []), true)) {
+                $validator->errors()->add('permissions', 'Permissões específicas só podem ser atribuídas a funcionários autorizados.');
+            }
+        });
     }
 
     public function messages(): array

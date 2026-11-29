@@ -12,7 +12,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class EnsureActiveProfile
 {
-    private const PROFILES = ['voluntario', 'responsavel', 'gestor'];
+    private const PROFILES = ['voluntario', 'responsavel', 'gestor', 'funcionario'];
 
     public function handle(Request $request, Closure $next): Response
     {

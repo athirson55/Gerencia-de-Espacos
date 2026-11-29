@@ -6,8 +6,9 @@ import auroraRoom from "./assets/sala-aurora.svg";
 import genericRoom from "./assets/ambiente-default.svg";
 
 export const PROFILE_LABEL = {
-  voluntario: "Voluntário",
+  voluntario: "Profissional",
   responsavel: "Responsável pelo Espaço",
+  funcionario: "Funcionário autorizado",
   gestor: "Gestor",
 };
 

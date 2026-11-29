@@ -21,7 +21,7 @@ class StoreBookingRequest extends FormRequest
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'activity' => ['required', 'string', 'max:255'],   // "Finalidade / Atividade" da tela
             'attendees' => ['required', 'integer', 'min:1'],     // pessoas previstas
-            'notes' => ['nullable', 'string', 'max:1000'],     // "Observações (opcional)"
+            'notes' => ['prohibited'],
         ];
     }
 

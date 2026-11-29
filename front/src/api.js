@@ -162,6 +162,7 @@ export const amenities = () => get("/recursos"); // [{ id, name, icon }]
 export const users = (params) => get("/usuarios", params);
 export const createUser = (payload) => post("/usuarios", payload);
 export const updateUser = (id, payload) => patch(`/usuarios/${id}`, payload);
+export const professionalBookings = (id, params) => get(`/usuarios/${id}/locacoes`, params);
 
 // ---------- Auditoria (só o gestor) ----------
 // params: action, user_id, from, to (YYYY-MM-DD), per_page, page

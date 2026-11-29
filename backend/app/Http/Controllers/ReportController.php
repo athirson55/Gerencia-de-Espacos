@@ -6,6 +6,7 @@ use App\Http\Requests\Report\ReportRequest;
 use App\Models\AuditLog;
 use App\Models\Profile;
 use App\Services\ReportService;
+use App\Support\AccessPermission;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\LazyCollection;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -43,7 +44,16 @@ class ReportController extends Controller
             $data['summary'] = $reports->bookingsSummary($query);
 
             $page = $query->paginate($filters['per_page'] ?? 25);
-            $data['rows'] = $page->getCollection()->map(fn ($booking) => $reports->bookingRow($booking))->all();
+            $canSeePeople = $this->canSeePeople($request);
+            $data['rows'] = $page->getCollection()->map(function ($booking) use ($reports, $canSeePeople) {
+                $row = $reports->bookingRow($booking);
+                if (! $canSeePeople) {
+                    $row['requester'] = null;
+                    $row['activity'] = null;
+                }
+
+                return $row;
+            })->all();
             $meta = [
                 'current_page' => $page->currentPage(),
                 'per_page' => $page->perPage(),
@@ -80,10 +90,19 @@ class ReportController extends Controller
 
         $columns = $reports->columns($tipo);
 
+        $canSeePeople = $this->canSeePeople($request);
         $rows = $tipo === 'reservas'
             ? $reports->bookingsQuery($scope, $filters, $from, $to)
                 ->lazy(500)
-                ->map(fn ($booking) => $reports->bookingRow($booking))
+                ->map(function ($booking) use ($reports, $canSeePeople) {
+                    $row = $reports->bookingRow($booking);
+                    if (! $canSeePeople) {
+                        $row['requester'] = null;
+                        $row['activity'] = null;
+                    }
+
+                    return $row;
+                })
             : LazyCollection::make($reports->occupancyRows($scope, $filters, $from, $to));
 
         $filename = "relatorio-{$tipo}-{$from->toDateString()}_a_{$to->toDateString()}.csv";
@@ -112,5 +131,16 @@ class ReportController extends Controller
         $user = $request->user();
 
         return $user->currentAccessToken()->can(Profile::GESTOR) ? null : $user->id;
+    }
+
+    private function canSeePeople(ReportRequest $request): bool
+    {
+        $user = $request->user();
+        $token = $user->currentAccessToken();
+
+        return $token->can(Profile::GESTOR)
+            || $token->can(Profile::RESPONSAVEL)
+            || ($token->can(Profile::FUNCIONARIO)
+                && $user->hasPermission(AccessPermission::BOOKINGS_PEOPLE_VIEW));
     }
 }

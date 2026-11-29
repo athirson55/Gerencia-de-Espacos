@@ -11,6 +11,7 @@ use App\Models\AuditLog;
 use App\Models\Profile;
 use App\Models\Space;
 use App\Services\BookingService;
+use App\Support\AccessPermission;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -80,7 +81,8 @@ class BookingController extends Controller
 
         $isOwner = (int) $booking->user_id === (int) $user->id;
 
-        $isSpaceManager = $user->currentAccessToken()->can(Profile::RESPONSAVEL)
+        $isSpaceManager = ($user->currentAccessToken()->can(Profile::RESPONSAVEL)
+            || ($user->currentAccessToken()->can(Profile::FUNCIONARIO) && $user->hasPermission(AccessPermission::BOOKINGS_CANCEL)))
             && Space::withTrashed()
                 ->whereKey($booking->space_id)
                 ->where('responsible_id', $user->id)
@@ -145,7 +147,11 @@ class BookingController extends Controller
             ->where('responsible_id', $request->user()->id)
             ->exists();
 
-        if (! $manages) {
+        $allowedRole = $request->user()->currentAccessToken()->can(Profile::RESPONSAVEL)
+            || ($request->user()->currentAccessToken()->can(Profile::FUNCIONARIO)
+                && $request->user()->hasPermission(AccessPermission::BOOKINGS_REVIEW));
+
+        if (! $manages || ! $allowedRole) {
             abort(403, 'Você não é o responsável por este espaço.');
         }
     }

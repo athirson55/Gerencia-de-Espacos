@@ -15,7 +15,7 @@ class SelectProfileRequest extends FormRequest
     {
         return [
             // slug do perfil: voluntario | responsavel | gestor
-            'profile' => ['required', 'string', 'in:voluntario,responsavel,gestor'],
+            'profile' => ['required', 'string', 'in:voluntario,responsavel,gestor,funcionario'],
         ];
     }
 

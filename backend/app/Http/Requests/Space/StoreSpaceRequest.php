@@ -5,6 +5,9 @@ namespace App\Http\Requests\Space;
 use App\Enums\SpaceCategory;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
+use App\Models\Profile;
+use App\Models\User;
 
 class StoreSpaceRequest extends FormRequest
 {
@@ -21,7 +24,7 @@ class StoreSpaceRequest extends FormRequest
             'capacity' => ['required', 'integer', 'min:1', 'max:100000'],
             'location' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
-            'responsible_id' => ['required', 'integer', Rule::exists('users', 'id')],
+            'responsible_id' => ['required', 'integer', Rule::exists('users', 'id')->where('is_active', true)],
 
             'opens_at' => ['required', 'date_format:H:i'],
             'closes_at' => ['required', 'date_format:H:i', 'after:opens_at'],
@@ -37,6 +40,17 @@ class StoreSpaceRequest extends FormRequest
             'rules' => ['sometimes', 'array'],                  // textos das regras de uso
             'rules.*' => ['string', 'max:255'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator) {
+            $responsible = User::with('profiles')->find($this->input('responsible_id'));
+            if ($responsible && ! $responsible->profiles->contains(fn ($profile) =>
+                in_array($profile->slug, [Profile::RESPONSAVEL, Profile::FUNCIONARIO], true))) {
+                $validator->errors()->add('responsible_id', 'A pessoa responsável precisa ter perfil de responsável ou funcionário autorizado.');
+            }
+        });
     }
 
     public function messages(): array

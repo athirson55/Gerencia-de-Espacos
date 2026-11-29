@@ -15,6 +15,7 @@ class User extends Authenticatable
 
     protected $fillable = [
         'name', 'email', 'cpf', 'phone', 'google_id', 'password', 'is_active',
+        'professional_registration', 'specialty', 'permissions',
     ];
 
     protected $hidden = ['password', 'remember_token', 'cpf', 'phone', 'google_id'];
@@ -25,6 +26,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'permissions' => 'array',
         ];
     }
 
@@ -47,5 +49,10 @@ class User extends Authenticatable
     public function bookings(): HasMany
     {
         return $this->hasMany(Booking::class);
+    }
+
+    public function hasPermission(string $permission): bool
+    {
+        return in_array($permission, $this->permissions ?? [], true);
     }
 }

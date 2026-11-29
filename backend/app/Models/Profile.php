@@ -10,6 +10,9 @@ class Profile extends Model
     public const VOLUNTARIO = 'voluntario';
     public const RESPONSAVEL = 'responsavel';
     public const GESTOR = 'gestor';
+    public const FUNCIONARIO = 'funcionario';
+    /** @deprecated Accounts keep this slug for backward compatibility; the product role is Profissional. */
+    public const PROFISSIONAL = self::VOLUNTARIO;
 
     protected $fillable = ['slug', 'name', 'description'];
 

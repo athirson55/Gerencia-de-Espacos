@@ -123,4 +123,31 @@ class SpaceManagementTest extends TestCase
         $this->getJson($url, $this->token($otherResponsible, Profile::RESPONSAVEL))->assertNotFound();
         $this->getJson($url, $this->token($volunteer, Profile::VOLUNTARIO))->assertForbidden();
     }
+
+    public function test_employee_needs_people_permission_to_read_requester_details(): void
+    {
+        $employee = $this->user('employee-room@test.com', Profile::FUNCIONARIO);
+        $employee->forceFill(['permissions' => [
+            'dashboard.view', 'bookings.view',
+        ]])->save();
+        $requester = $this->user('private-requester@test.com', Profile::VOLUNTARIO, '11988887777');
+        $space = $this->space($employee);
+        $today = today()->toImmutable();
+        $this->booking($space, $requester, $today->addDay(), BookingStatus::Pendente->value);
+        $headers = $this->token($employee, Profile::FUNCIONARIO);
+
+        $this->getJson('/api/reservas/recentes?per_page=10', $headers)
+            ->assertOk()
+            ->assertJsonPath('data.0.user', null)
+            ->assertJsonMissing(['activity' => 'Atendimento']);
+
+        $this->getJson('/api/espacos/'.$space->id.'/gestao', $headers)->assertForbidden();
+
+        $employee->forceFill(['permissions' => ['dashboard.view', 'bookings.view', 'bookings.people.view']])->save();
+
+        $this->getJson('/api/espacos/'.$space->id.'/gestao', $headers)
+            ->assertOk()
+            ->assertJsonPath('data.bookings.data.0.requester.name', $requester->name)
+            ->assertJsonPath('data.bookings.data.0.requester.phone', '11988887777');
+    }
 }

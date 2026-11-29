@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Profile;
 use App\Models\Space;
 use App\Services\SpaceAvailability;
+use App\Support\AccessPermission;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -184,7 +185,7 @@ class SpaceManagementController extends Controller
         $summaryQuery = $filterBookings($space->bookings()
             ->whereDate('date', '>=', $from->toDateString())
             ->whereDate('date', '<=', $to->toDateString()));
-        $query = $filterBookings($space->bookings()->with('user:id,name,phone')
+        $query = $filterBookings($space->bookings()->with(['user:id,name,phone', 'user.profiles:id,slug'])
             ->whereDate('date', '>=', $bookingsFrom)
             ->whereDate('date', '<=', $bookingsTo)
             ->orderBy('date')->orderBy('start_time')->orderBy('id'));
@@ -248,7 +249,9 @@ class SpaceManagementController extends Controller
                     'name' => $booking->user->name,
                     'phone' => $booking->user->phone,
                 ] : null,
-                'professional' => null,
+                'professional' => $booking->user?->profiles->contains('slug', Profile::VOLUNTARIO)
+                    ? ['id' => $booking->user->id, 'name' => $booking->user->name]
+                    : null,
                 'date' => $booking->date->toDateString(),
                 'start_time' => substr((string) $booking->start_time, 0, 5),
                 'end_time' => substr((string) $booking->end_time, 0, 5),
@@ -305,7 +308,9 @@ class SpaceManagementController extends Controller
         $user = $request->user();
         if ($user->currentAccessToken()?->can(Profile::GESTOR)
             || ((int) $space->responsible_id === (int) $user->id
-                && $user->currentAccessToken()?->can(Profile::RESPONSAVEL))) {
+                && ($user->currentAccessToken()?->can(Profile::RESPONSAVEL)
+                    || ($user->currentAccessToken()?->can(Profile::FUNCIONARIO)
+                        && $user->hasPermission(AccessPermission::BOOKINGS_PEOPLE_VIEW))))) {
             return;
         }
 

@@ -15,6 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
 ->withMiddleware(function (Middleware $middleware) {
     $middleware->alias([
         'profile' => \App\Http\Middleware\EnsureProfile::class,
+        'permission' => \App\Http\Middleware\EnsurePermission::class,
     ]);
 
     $middleware->redirectGuestsTo(

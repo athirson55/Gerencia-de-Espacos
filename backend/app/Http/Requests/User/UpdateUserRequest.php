@@ -4,8 +4,10 @@ namespace App\Http\Requests\User;
 
 use App\Models\Profile;
 use App\Rules\ValidCpf;
+use App\Support\AccessPermission;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdateUserRequest extends FormRequest
 {
@@ -41,9 +43,24 @@ class UpdateUserRequest extends FormRequest
             'cpf' => ['sometimes', 'nullable', 'string', 'size:11', new ValidCpf(), Rule::unique('users', 'cpf')->ignore($id)],
             'password' => ['sometimes', 'required', 'string', 'min:8', 'max:72'],
             'profiles' => ['sometimes', 'required', 'array', 'min:1'],
-            'profiles.*' => ['string', 'distinct', Rule::in([Profile::VOLUNTARIO, Profile::RESPONSAVEL])],
+            'profiles.*' => ['string', 'distinct', Rule::in([Profile::VOLUNTARIO, Profile::RESPONSAVEL, Profile::FUNCIONARIO])],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:20'],
+            'specialty' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'professional_registration' => ['sometimes', 'nullable', 'string', 'max:80', Rule::unique('users', 'professional_registration')->ignore($id)],
+            'permissions' => ['sometimes', 'array'],
+            'permissions.*' => ['string', 'distinct', Rule::in(array_keys(AccessPermission::options()))],
             'is_active' => ['sometimes', 'required', 'boolean'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator) {
+            $profiles = $this->input('profiles', $this->route('user')->profiles()->pluck('slug')->all());
+            if ($this->filled('permissions') && ! in_array(Profile::FUNCIONARIO, $profiles, true)) {
+                $validator->errors()->add('permissions', 'Permissões específicas só podem ser atribuídas a funcionários autorizados.');
+            }
+        });
     }
 
     public function messages(): array

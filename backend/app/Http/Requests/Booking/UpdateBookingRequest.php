@@ -21,7 +21,7 @@ class UpdateBookingRequest extends FormRequest
             'end_time' => ['sometimes', 'required', 'date_format:H:i'],
             'activity' => ['sometimes', 'required', 'string', 'max:255'],
             'attendees' => ['sometimes', 'required', 'integer', 'min:1'],
-            'notes' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'notes' => ['prohibited'],
         ];
     }
 

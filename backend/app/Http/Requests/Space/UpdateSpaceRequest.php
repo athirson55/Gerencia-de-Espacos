@@ -4,6 +4,8 @@ namespace App\Http\Requests\Space;
 
 use Illuminate\Validation\Validator;
 use Illuminate\Validation\Rule;
+use App\Models\Profile;
+use App\Models\User;
 
 class UpdateSpaceRequest extends StoreSpaceRequest
 {
@@ -48,6 +50,14 @@ class UpdateSpaceRequest extends StoreSpaceRequest
 
             if ($opens >= $closes) {
                 $v->errors()->add('closes_at', 'O horário de fechamento deve ser depois do de abertura.');
+            }
+
+            if ($this->filled('responsible_id')) {
+                $responsible = User::with('profiles')->find($this->input('responsible_id'));
+                if ($responsible && (! $responsible->is_active || ! $responsible->profiles->contains(fn ($profile) =>
+                    in_array($profile->slug, [Profile::RESPONSAVEL, Profile::FUNCIONARIO], true)))) {
+                    $v->errors()->add('responsible_id', 'A pessoa responsável precisa ter perfil ativo de responsável ou funcionário autorizado.');
+                }
             }
         });
     }
