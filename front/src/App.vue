@@ -32,6 +32,7 @@ import {
 import * as api from "./api";
 import { toSpace, toRecord, toNotification, PROFILE_LABEL } from "./adapters";
 import brandMark from "./assets/cresendo-mark.svg";
+import clinicBrand from "./assets/cresendo-clinic-logo.svg";
 import Admin from "./Admin.vue";
 import History from "./History.vue";
 
@@ -802,22 +803,7 @@ onMounted(async () => {
       </div>
       <main class="auth-layout">
         <section class="auth-story">
-          <div class="story-image"></div>
-          <div class="story-content">
-            <span class="eyebrow">AMBIENTES PARA CRESCER</span>
-            <h1>
-              Cuidado que come√ßa<br />em um ambiente<br /><em
-                >feito para florescer.</em
-              >
-            </h1>
-            <p>
-              A agenda clara para os profissionais<br />e os espa√ßos de cada atendimento.
-            </p>
-            <div class="story-footer">
-              <span><img class="brand-mark-small" :src="brandMark" alt="" /> Um espa√ßo para cada encontro.</span
-              ><span>01 ‚Äî 03</span>
-            </div>
-          </div>
+          <img class="login-brand-image" :src="clinicBrand" alt="ClÌnica Cresendo: ·rvore com duas crianÁas e o nome Cresendo." />
         </section>
         <section class="auth-form">
           <form @submit.prevent="login">
