@@ -119,9 +119,15 @@ async function loadPeriod() {
   const from = dates.value[0];
   const to = dates.value[dates.value.length - 1];
   try {
-    const recent = await api.recentBookings({ from, to, per_page: 200 });
-    if (current !== requestId) return; // o usuário já trocou de período
-    periodRecords.value = recent.data.map((b) => toRecord(b));
+    const recent = await api.recentBookings({ from, to, per_page: 200, page: 1 });
+    if (current !== requestId) return;
+    const remaining = await Promise.all(
+      Array.from({ length: Math.max(0, recent.meta.last_page - 1) }, (_, index) =>
+        api.recentBookings({ from, to, per_page: 200, page: index + 2 }),
+      ),
+    );
+    if (current !== requestId) return;
+    periodRecords.value = [...recent.data, ...remaining.flatMap((page) => page.data)].map((b) => toRecord(b));
     periodError.value = "";
   } catch (e) {
     if (current === requestId) periodError.value = api.errorMessage(e);
@@ -160,7 +166,9 @@ function title(id) {
       <button class="secondary" @click="loadLive">Atualizar agora</button>
     </div>
     <p v-if="liveError" class="error" role="alert">{{ liveError }}</p>
-    <div class="kpi-grid">
+    <p v-if="!live && !liveError" class="feedback" role="status">Carregando indicadores…</p>
+    <p v-else-if="!live" class="feedback" role="status">Os indicadores não estão disponíveis enquanto a API não responder.</p>
+    <div v-if="live" class="kpi-grid">
       <article>
         <small>Espaços em uso agora</small
         ><strong
@@ -181,7 +189,7 @@ function title(id) {
         ><strong>{{ snapshot.pending_requests }}</strong>
       </article>
     </div>
-    <div class="chart-grid">
+    <div v-if="live" class="chart-grid">
       <section class="management-panel">
         <h3>Pessoas por espaço agora</h3>
         <p>Pessoas previstas na reserva em andamento × capacidade do espaço</p>

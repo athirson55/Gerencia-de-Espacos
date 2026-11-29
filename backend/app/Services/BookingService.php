@@ -22,7 +22,7 @@ class BookingService
     public function create(User $user, array $data): Booking
     {
         $booking = $this->run(function () use ($user, $data) {
-            // Trava a linha do espaço: pedidos simultâneos para o mesmo espaço entram em fila.
+            // PostgreSQL row locks work with the exclusion constraint below; SQLite has no equivalent exclusion guarantee.
             $space = $this->lockSpace((int) $data['space_id']);
 
             $this->assertCapacity($space, (int) $data['attendees']);

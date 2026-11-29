@@ -46,12 +46,6 @@ Route::middleware(['auth:sanctum', 'throttle:120,1', EnsureActiveProfile::class]
         ->only(['store', 'update', 'destroy'])
         ->parameters(['espacos' => 'space']);
 
-    // Reservas: voluntário e responsável solicitam e acompanham as suas (gestor só observa)
-    Route::middleware('profile:voluntario,responsavel')->group(function () {
-        Route::post('reservas', [BookingController::class, 'store']);
-        Route::get('minhas-reservas', [BookingController::class, 'mine']);
-    });
-
     // Reservas: voluntário e responsável solicitam, alteram, cancelam e acompanham (gestor só observa)
     Route::middleware('profile:voluntario,responsavel')->group(function () {
         Route::post('reservas', [BookingController::class, 'store']);

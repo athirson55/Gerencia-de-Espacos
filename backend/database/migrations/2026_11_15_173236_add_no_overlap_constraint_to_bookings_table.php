@@ -7,7 +7,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Só no Postgres (os testes automáticos rodam em SQLite e pulam isto)
+        // PostgreSQL supports this exclusion constraint; SQLite skips it and has no equivalent guarantee.
         if (DB::getDriverName() !== 'pgsql') {
             return;
         }

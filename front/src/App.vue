@@ -30,7 +30,6 @@ import {
   LoaderCircle,
   
 } from "lucide-vue-next";
-import { initialUsers } from "./data";
 import * as api from "./api";
 import { toSpace, toRecord, toNotification, PROFILE_LABEL } from "./adapters";
 import Admin from "./Admin.vue";
@@ -55,11 +54,12 @@ const equipment = ref("Todos");
 const onlyFavorites = ref(false);
 const selected = ref(null);
 const selectedSlot = ref(null);
+const startTime = ref("");
+const endTime = ref("");
 const date = ref(new Date().toLocaleDateString("en-CA"));
 const activity = ref("");
 const bookingMessage = ref("");
 const statusFilter = ref("Todos");
-const adminMessage = ref("");
 const favorites = ref(loadData("sesfa-favorites", []));
 // Dados que agora vêm da API (o protótipo guardava tudo no localStorage)
 const spaces = reactive([]);
@@ -106,11 +106,8 @@ function hideSidebar() {
   if (!window.matchMedia("(max-width: 800px)").matches) sidebarOpen.value = false;
 }
 const availabilityData = ref(null);
-const users = ref(loadUsers());
-const rules = ref(
-  loadData("sesfa-rules", { advance: 1, maximum: 2, approval: true }),
-);
-
+const availabilityError = ref("");
+const savingBooking = ref(false);
 function loadData(key, initialValue) {
   const saved = localStorage.getItem(key);
   if (!saved) return initialValue;
@@ -119,25 +116,6 @@ function loadData(key, initialValue) {
   } catch {
     return initialValue;
   }
-}
-
-function loadUsers() {
-  const savedUsers = loadData("sesfa-users", initialUsers);
-  if (!Array.isArray(savedUsers)) return initialUsers;
-
-  const defaultUsers = initialUsers.map((defaultUser) => {
-    const savedUser = savedUsers.find((user) => user.id === defaultUser.id);
-    return {
-      ...defaultUser,
-      ...savedUser,
-      email: defaultUser.email,
-      password: defaultUser.password,
-    };
-  });
-  const additionalUsers = savedUsers.filter(
-    (user) => !initialUsers.some((defaultUser) => defaultUser.id === user.id),
-  );
-  return [...defaultUsers, ...additionalUsers];
 }
 
 const visibleSpaces = computed(() => {
@@ -235,38 +213,40 @@ const confirmedForProfile = computed(() => {
   ).length;
 });
 
+const reportSummary = ref(null);
+const reportOccupancy = ref([]);
+const reportError = ref("");
+const reportLoading = ref(false);
+const reportFilters = reactive({
+  from: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toLocaleDateString("en-CA"),
+  to: new Date().toLocaleDateString("en-CA"),
+  space_id: "",
+  status: "",
+});
+const reportConfirmed = computed(() => reportSummary.value?.by_status.confirmada ?? null);
 const cancellationRate = computed(() => {
-  if (records.value.length === 0) return 0;
-  const cancelled = records.value.filter(
-    (reservation) => reservation.status === "Cancelada",
-  );
-  return Math.round((cancelled.length / records.value.length) * 100);
+  const summary = reportSummary.value;
+  if (!summary?.total) return 0;
+  return Math.round(((summary.by_status.cancelada ?? 0) / summary.total) * 100);
 });
 
 const usage = computed(() => {
-  return spaces.map((space) => {
-    const total = records.value.filter((reservation) => {
-      return (
-        reservation.space === space.id && reservation.status === "Confirmada"
-      );
-    }).length;
-    return { id: space.id, name: space.name, total };
-  });
+  return spaces.map((space) => ({
+    id: space.id,
+    name: space.name,
+    total: records.value.filter((record) => record.space === space.id && record.status === "Confirmada").length,
+  }));
 });
+const reportUsage = computed(() => reportOccupancy.value.map((row, index) => ({ id: index, name: row.space, total: row.bookings })));
 
-// Blocos de 2h (08h–20h) livres, a partir da disponibilidade devolvida pela API
+// A API fornece os intervalos livres e ocupados segundo o funcionamento real do espaço.
 const slots = computed(() => {
-  const free = (availabilityData.value?.free_slots ?? []).map((f) => [
-    toMinutes(f.start_time),
-    toMinutes(f.end_time),
-  ]);
-  const hours = [];
-  for (let i = 0; i < 6; i++) {
-    const start = (8 + i * 2) * 60;
-    const busy = !free.some(([a, b]) => a <= start && b >= start + 120);
-    hours.push({ time: timeLabel(i), busy });
-  }
-  return hours;
+  const occupied = availabilityData.value?.occupied ?? [];
+  const free = availabilityData.value?.free_slots ?? [];
+  return [
+    ...free.map((slot) => ({ ...slot, busy: false })),
+    ...occupied.map((slot) => ({ ...slot, busy: true })),
+  ].sort((a, b) => a.start_time.localeCompare(b.start_time));
 });
 
 function timeLabel(index) {
@@ -299,15 +279,9 @@ function shortDate(value) {
   return value.split("-").reverse().join("/");
 }
 
-function percentage(total) {
-  if (confirmed.value === 0) return "0%";
-  return (total / confirmed.value) * 100 + "%";
-}
-
-function countByTime(index) {
-  return records.value.filter((reservation) => {
-    return reservation.slot === index && reservation.status === "Confirmada";
-  }).length;
+function percentage(total, rows = usage.value) {
+  const maxTotal = Math.max(1, ...rows.map((space) => space.total));
+  return (total / maxTotal) * 100 + "%";
 }
 
 async function login() {
@@ -489,12 +463,13 @@ async function loadAll() {
 
 async function loadAvailability() {
   availabilityData.value = null;
+  availabilityError.value = "";
   if (!current.value || !date.value) return;
   try {
     const response = await api.availability(current.value.id, date.value);
     availabilityData.value = response.data;
-  } catch {
-    availabilityData.value = null;
+  } catch (e) {
+    availabilityError.value = api.errorMessage(e);
   }
 }
 
@@ -510,6 +485,8 @@ function favorite(id) {
 function availability(space) {
   selected.value = space.id;
   selectedSlot.value = null;
+  startTime.value = "";
+  endTime.value = "";
   bookingMessage.value = "";
   page.value = "details";
 }
@@ -539,15 +516,27 @@ function shift(days) {
   changeDate();
 }
 
-function saveRecords() {
-  localStorage.setItem("sesfa-reservations", JSON.stringify(records.value));
+function changeDate() {
+  selectedSlot.value = null;
+  startTime.value = "";
+  endTime.value = "";
+  bookingMessage.value = "";
 }
 
 async function requestBooking() {
   bookingMessage.value = "";
-  if (selectedSlot.value === null || !activity.value.trim()) return;
-  if (endSlot.value <= selectedSlot.value) {
+  if (savingBooking.value) return;
+  if (selectedSlot.value === null || !startTime.value || !endTime.value || !activity.value.trim()) return;
+  const selectedRange = slots.value[selectedSlot.value];
+  const start = toMinutes(startTime.value);
+  const end = toMinutes(endTime.value);
+  if (!selectedRange || selectedRange.busy || start < toMinutes(selectedRange.start_time) || end > toMinutes(selectedRange.end_time) || end <= start) {
     bookingMessage.value = "O horário de término deve ser depois do início.";
+    showResult(bookingMessage.value, true);
+    return;
+  }
+  if (end - start > Number(current.value.maxDurationHours) * 60) {
+    bookingMessage.value = `A reserva pode durar no máximo ${current.value.maxDurationHours} hora(s).`;
     showResult(bookingMessage.value, true);
     return;
   }
@@ -558,19 +547,20 @@ async function requestBooking() {
     return;
   }
 
-  const hour = (slot) => String(8 + slot * 2).padStart(2, "0") + ":00";
-  
+  savingBooking.value = true;
   try {
     const response = await api.createBooking({
       space_id: current.value.id,
       date: date.value,
-      start_time: hour(selectedSlot.value),
-      end_time: hour(endSlot.value),
+      start_time: startTime.value,
+      end_time: endTime.value,
       activity: activity.value.trim(),
       attendees: Number(attendees.value),
       notes: notes.value.trim() || null,
     });
     selectedSlot.value = null;
+    startTime.value = "";
+    endTime.value = "";
     activity.value = "";
     attendees.value = null;
     notes.value = "";
@@ -583,41 +573,47 @@ async function requestBooking() {
   } catch (e) {
     bookingMessage.value = api.errorMessage(e);
     showResult(bookingMessage.value, true);
-    if (e.status === 409) await loadAvailability(); // alguém reservou antes: atualiza os horários
+    if (e.status === 409) {
+      selectedSlot.value = null;
+      startTime.value = "";
+      endTime.value = "";
+      await loadAvailability(); // alguém reservou antes: atualiza os horários
+    }
+  } finally {
+    savingBooking.value = false;
   }
-}
-
-function saveAdmin() {
-  if (profile.value !== "Gestor") return;
-  const validAdvance =
-    Number.isInteger(rules.value.advance) &&
-    rules.value.advance >= 0 &&
-    rules.value.advance <= 365;
-  const validMaximum =
-    Number.isInteger(rules.value.maximum) &&
-    rules.value.maximum >= 2 &&
-    rules.value.maximum <= 12;
-  if (!validAdvance || !validMaximum) {
-    adminMessage.value = "Revise os limites das regras de utilização.";
-    return;
-  }
-  localStorage.setItem("sesfa-users", JSON.stringify(users.value));
-  localStorage.setItem("sesfa-rules", JSON.stringify(rules.value));
-  saveRecords();
-  adminMessage.value = "Configurações salvas.";
 }
 
 async function exportReport() {
   try {
-    await api.downloadReport("reservas", {}); // padrão: mês atual
+    await api.downloadReport("reservas", { ...reportFilters, per_page: undefined });
   } catch (e) {
     showResult(api.errorMessage(e), true);
   }
 }
 
+async function loadReportData() {
+  reportLoading.value = true;
+  reportError.value = "";
+  try {
+    const filters = { from: reportFilters.from, to: reportFilters.to, space_id: reportFilters.space_id || undefined };
+    const [bookings, occupancy] = await Promise.all([
+      api.reportPreview("reservas", { ...filters, status: reportFilters.status || undefined, per_page: 1 }),
+      api.reportPreview("ocupacao", filters),
+    ]);
+    reportSummary.value = bookings.data.summary;
+    reportOccupancy.value = occupancy.data.rows;
+  } catch (e) {
+    reportError.value = api.errorMessage(e);
+    reportSummary.value = null;
+    reportOccupancy.value = [];
+  } finally {
+    reportLoading.value = false;
+  }
+}
+
 const notes = ref("");
 const attendees = ref(null);
-const endSlot = ref(1);
 const reservationTab = ref("Ativas");
 const resultMessage = ref("");
 const resultError = ref(false);
@@ -644,30 +640,14 @@ const reminders = computed(() =>
         timeLabel(r.slot),
     })),
 );
-watch(selectedSlot, (value) => {
-  if (value !== null) endSlot.value = value + 1;
-});
-
 watch(page, (value) => {
   if (!userId.value) return;
   if (value === "notifications") loadNotifications();
   // Voltou para o início ou para as solicitações: traz as reservas mais recentes
   if (["home", "reservations"].includes(value)) loadRecords().catch(() => {});
+  if (value === "reports") loadReportData();
 });
 
-function notify(title, text, owner = name.value) {
-  notifications.value.unshift({
-    id: Date.now(),
-    owner,
-    title,
-    text,
-    read: false,
-  });
-  localStorage.setItem(
-    "sesfa-notifications",
-    JSON.stringify(notifications.value),
-  );
-}
 async function loadNotifications() {
   try {
     const response = await api.notifications({ per_page: 50 });
@@ -1316,6 +1296,7 @@ onMounted(async () => {
                   required
                   @change="changeDate"
               /></label>
+              <p v-if="availabilityError" class="error" role="alert">{{ availabilityError }}</p>
               <p
                 v-if="availabilityData && !availabilityData.available"
                 class="error"
@@ -1324,25 +1305,14 @@ onMounted(async () => {
                 {{ availabilityData.message }}
               </p>
               <label
-                >Horário de início<select v-model="selectedSlot" required>
+                >Intervalo disponível<select v-model="selectedSlot" required @change="startTime = slots[selectedSlot].start_time; endTime = ''">
                   <option :value="null" disabled>Selecione um horário</option>
-                  <option v-for="(slot, i) in slots" :key="i" :value="i">
-                    {{ timeLabel(i).split(" — ")[0] }}
-                    {{
-                      slot.busy
-                        ? availabilityData?.available === false
-                          ? "· Indisponível"
-                          : "· Ocupado"
-                        : ""
-                    }}
+                  <option v-for="(slot, i) in slots" :key="i" :value="i" :disabled="slot.busy">
+                    {{ slot.start_time }} — {{ slot.end_time }}
                   </option>
                 </select></label
-              ><label
-                >Horário de término<select v-model="endSlot" required>
-                  <option v-for="i in 6" :key="i" :value="i">
-                    {{ String(8 + i * 2).padStart(2, "0") }}:00
-                  </option>
-                </select></label
+              ><label>Horário de início<input type="time" v-model="startTime" required :min="selectedSlot !== null ? slots[selectedSlot].start_time : undefined" :max="selectedSlot !== null ? slots[selectedSlot].end_time : undefined" step="60" /></label>
+              <label>Horário de término<input type="time" v-model="endTime" required :min="startTime || undefined" :max="selectedSlot !== null ? slots[selectedSlot].end_time : undefined" step="60" /></label
               ><label
                 >Finalidade / atividade<input
                   v-model="activity"
@@ -1364,7 +1334,7 @@ onMounted(async () => {
                   rows="4"
                   placeholder="Informe necessidades para a atividade"
                 ></textarea></label
-              ><button class="primary">Enviar solicitação</button>
+              ><button class="primary" :disabled="savingBooking || !!availabilityError">{{ savingBooking ? 'Enviando…' : 'Enviar solicitação' }}</button>
               <p v-if="bookingMessage" role="status">{{ bookingMessage }}</p>
             </form>
           </template>
@@ -1471,6 +1441,8 @@ onMounted(async () => {
                     @click="
                       selected = s.id;
                       selectedSlot = null;
+                      startTime = '';
+                      endTime = '';
                     "
                   >
                     {{ s.name }}
@@ -1500,6 +1472,8 @@ onMounted(async () => {
                     @click="
                       date = d.iso;
                       selectedSlot = null;
+                      startTime = '';
+                      endTime = '';
                     "
                   >
                     <small>{{ d.label }}</small><strong>{{ d.day }}</strong>
@@ -1516,10 +1490,11 @@ onMounted(async () => {
                   :class="{ occupied: slot.busy, picked: selectedSlot === i }"
                   @click="
                     selectedSlot = i;
-                    endSlot = i + 1;
+                    startTime = slot.start_time;
+                    endTime = '';
                   "
                 >
-                  <span><Clock3 size="17" /> {{ slot.time }}</span
+                  <span><Clock3 size="17" /> {{ slot.start_time }} — {{ slot.end_time }}</span
                   ><span class="status"
                     ><component
                       :is="slot.busy ? ShieldCheck : Check"
@@ -1537,7 +1512,7 @@ onMounted(async () => {
                 <div class="agenda-note" aria-live="polite">
                   <CalendarDays size="20" /><span v-if="selectedSlot !== null"
                     ><strong
-                      >{{ slots[selectedSlot].time }} ·
+                      >{{ startTime }} ·
                       {{ current.name }}</strong
                     ><br />Informe a atividade para solicitar este
                     horário.</span
@@ -1550,6 +1525,10 @@ onMounted(async () => {
                   class="booking-form"
                   @submit.prevent="requestBooking"
                 >
+                  <label for="start-time">Horário de início</label>
+                  <input id="start-time" type="time" v-model="startTime" :min="slots[selectedSlot].start_time" :max="slots[selectedSlot].end_time" step="60" required />
+                  <label for="end-time">Horário de término</label>
+                  <input id="end-time" type="time" v-model="endTime" :min="startTime || slots[selectedSlot].start_time" :max="slots[selectedSlot].end_time" step="60" required />
                   <label for="activity">Atividade / finalidade</label
                   ><input
                     id="activity"
@@ -1566,8 +1545,8 @@ onMounted(async () => {
                   :max="current.capacity"
                   placeholder="Ex.: 25"
                   required
-                /><button class="primary" type="submit">
-                    Solicitar reserva <ArrowRight size="16" />
+                /><button class="primary" type="submit" :disabled="savingBooking || !!availabilityError">
+                    {{ savingBooking ? 'Enviando…' : 'Solicitar reserva' }} <ArrowRight size="16" />
                   </button>
                 </form>
                 <p v-if="bookingMessage" class="feedback" role="status">
@@ -1867,48 +1846,48 @@ onMounted(async () => {
                 Exportar relatório CSV <ArrowUpRight size="18" />
               </button>
             </div>
+            <section class="management-panel filters" aria-label="Filtros do relatório">
+              <label>De<input type="date" v-model="reportFilters.from" /></label>
+              <label>Até<input type="date" v-model="reportFilters.to" :min="reportFilters.from" /></label>
+              <label>Espaço<select v-model="reportFilters.space_id"><option value="">Todos os espaços</option><option v-for="space in spaces" :key="space.id" :value="space.id">{{ space.name }}</option></select></label>
+              <label>Status<select v-model="reportFilters.status"><option value="">Todos</option><option value="pendente">Pendente</option><option value="confirmada">Confirmada</option><option value="em_andamento">Em andamento</option><option value="recusada">Recusada</option><option value="cancelada">Cancelada</option></select></label>
+              <button class="secondary" @click="loadReportData">Aplicar filtros</button>
+            </section>
+            <p v-if="reportError" class="error" role="alert">{{ reportError }}</p>
+            <p v-else-if="reportLoading" class="feedback" role="status">Carregando relatório…</p>
             <div class="stats">
               <button>
                 <span class="stat-icon"><CalendarDays /></span
                 ><span
                   ><small>Volume de reservas</small
-                  ><strong>{{ records.length }}</strong></span
+                  ><strong>{{ reportSummary?.total ?? '—' }}</strong></span
                 ></button
               ><button>
                 <span class="stat-icon"><Check /></span
                 ><span
                   ><small>Reservas confirmadas</small
-                  ><strong>{{ confirmed }}</strong></span
+                  ><strong>{{ reportConfirmed ?? '—' }}</strong></span
                 ></button
               ><button>
                 <span class="stat-icon"><X /></span
                 ><span
                   ><small>Taxa de cancelamento</small
-                  ><strong>{{ cancellationRate }}%</strong></span
+                  ><strong>{{ reportSummary ? `${cancellationRate}%` : '—' }}</strong></span
                 >
               </button>
             </div>
             <section class="management-panel">
-              <h2>Reservas confirmadas por ambiente</h2>
-              <p>Distribuição do uso entre os espaços cadastrados.</p>
-              <div v-for="s in usage" :key="s.id" class="usage-row">
+              <h2>Utilização por espaço</h2>
+              <p>Reservas que ocupam o espaço no período padrão da API.</p>
+              <div v-for="s in reportUsage" :key="s.id" class="usage-row">
                 <span>{{ s.name }}</span>
                 <div class="usage-track">
-                  <i :style="{ width: percentage(s.total) }"></i>
+                  <i :style="{ width: percentage(s.total, reportUsage) }"></i>
                 </div>
                 <strong>{{ s.total }}</strong>
               </div>
             </section>
-            <section class="management-panel">
-              <h2>Horários de maior utilização</h2>
-              <div v-for="i in 6" :key="i" class="usage-row">
-                <span>{{ timeLabel(i - 1) }}</span>
-                <div class="usage-track">
-                  <i :style="{ width: percentage(countByTime(i - 1)) }"></i>
-                </div>
-                <strong>{{ countByTime(i - 1) }}</strong>
-              </div>
-            </section>
+            <p class="help">Os totais e a utilização por espaço consideram todos os registros do período padrão da API, independentemente da paginação. O detalhamento por horário ainda não é fornecido pelo relatório.</p>
           </template>
           <Admin
             v-if="page === 'admin' && profile === 'Gestor'"
