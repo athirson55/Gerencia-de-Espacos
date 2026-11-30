@@ -39,9 +39,10 @@ import History from "./History.vue";
 const previewSpace =
   import.meta.env.DEV &&
   new URLSearchParams(window.location.search).get("preview") === "create-space";
-const page = ref(previewSpace ? "create-space" : "login");
+const previewMode = new URLSearchParams(window.location.search).get("preview") === "ui";
+const page = ref(previewMode ? "home" : previewSpace ? "create-space" : "login");
 const sidebarOpen = ref(false);
-const profile = ref(previewSpace ? "Gestor" : "Profissional");
+const profile = ref(previewMode || previewSpace ? "Gestor" : "Profissional");
 const userPermissions = ref([]);
 const hasPermission = (permission) => userPermissions.value.includes(permission);
 const isEmployee = computed(() => profile.value === "Funcionário autorizado");
@@ -56,7 +57,7 @@ const canAdministerUsers = computed(() => profile.value === "Gestor");
 const canReports = computed(() => profile.value === "Gestor" || hasPermission("reports.view"));
 const canReviewBookings = computed(() => profile.value === "Responsável pelo Espaço" || hasPermission("bookings.review"));
 const canCancelBookings = computed(() => ["Profissional", "Responsável pelo Espaço"].includes(profile.value) || hasPermission("bookings.cancel"));
-const name = ref("");
+const name = ref(previewMode ? "Prévia Cresendo" : "");
 const email = ref("");
 const password = ref("");
 const error = ref("");
@@ -78,6 +79,13 @@ const statusFilter = ref("Todos");
 const favorites = ref(loadData("cresendo-favorites", []));
 // Dados que agora vêm da API (o protótipo guardava tudo no localStorage)
 const spaces = reactive([]);
+if (previewMode) {
+  spaces.push(
+    ...["Sala Ninho", "Sala Florecer", "Sala Aurora"].map((room, index) =>
+      toSpace({ id: `preview-${index + 1}`, name: room, category: "sala_de_aula" }),
+    ),
+  );
+}
 const records = ref([]);
 const pendingProfiles = ref([]);
 const userId = ref(null);
@@ -300,6 +308,7 @@ function percentage(total, rows = usage.value) {
 }
 
 async function login() {
+  if (previewMode) return;
   error.value = "";
   const typed = email.value.trim();
   if (!typed || !password.value) {
@@ -321,6 +330,7 @@ async function login() {
 }
 
 async function chooseProfile(slug) {
+  if (previewMode) return;
   error.value = "";
   try {
     const data = await api.selectProfile(slug);
@@ -348,6 +358,10 @@ async function enterApp(user, slug) {
 }
 
 async function logout() {
+  if (previewMode) {
+    window.location.href = window.location.pathname;
+    return;
+  }
   await api.logout();
   records.value = [];
   notifications.value = [];
@@ -363,6 +377,7 @@ async function logout() {
 }
 
 async function loadSpaces() {
+  if (previewMode) return;
   const response = await api.spaces({ per_page: 100 });
   const mapped = response.data.map(toSpace);
   const enriched = await Promise.all(mapped.map(async (space) => {
@@ -388,6 +403,10 @@ function nextAvailabilityLabel(space) {
 
 async function openSpaceForm(space = null) {
   if (!canManageSpaces.value) return;
+  if (previewMode) {
+    spaceFormMessage.value = "A configuração de ambientes exige conexão com a API.";
+    return;
+  }
   Object.assign(spaceForm, emptySpaceForm());
   editingSpaceId.value = space?.id ?? null;
   spaceFormErrors.value = {};
@@ -502,6 +521,7 @@ async function submitSpace() {
 }
 
 async function loadRecords() {
+  if (previewMode) return;
   if (canViewBookings.value) {
     const response = await api.recentBookings({ per_page: 200 });
     records.value = response.data.map((b) => toRecord(b));
@@ -514,6 +534,7 @@ async function loadRecords() {
 }
 
 async function loadAll() {
+  if (previewMode) return;
   loadError.value = "";
   try {
     if (canViewSpaces.value) await loadSpaces(); // espaços primeiro: as listas de reservas dependem deles
@@ -527,7 +548,7 @@ async function loadAll() {
 async function loadAvailability() {
   availabilityData.value = null;
   availabilityError.value = "";
-  if (!current.value || !date.value) return;
+  if (previewMode || !current.value || !date.value) return;
   try {
     const response = await api.availability(current.value.id, date.value);
     availabilityData.value = response.data;
@@ -555,6 +576,7 @@ function availability(space) {
 }
 
 async function changeStatus(reservation, status) {
+  if (previewMode) return;
   try {
     if (status === "Cancelada") {
       await api.cancelBooking(reservation.id);
@@ -587,6 +609,10 @@ function changeDate() {
 }
 
 async function requestBooking() {
+  if (previewMode) {
+    bookingMessage.value = "Criar reservas exige conexão com a API.";
+    return;
+  }
   bookingMessage.value = "";
   if (savingBooking.value) return;
   if (selectedSlot.value === null || !startTime.value || !endTime.value || !activity.value.trim()) return;
@@ -646,6 +672,7 @@ async function requestBooking() {
 }
 
 async function exportReport() {
+  if (previewMode) return;
   try {
     await api.downloadReport("reservas", { ...reportFilters, per_page: undefined });
   } catch (e) {
@@ -654,6 +681,7 @@ async function exportReport() {
 }
 
 async function loadReportData() {
+  if (previewMode) return;
   reportLoading.value = true;
   reportError.value = "";
   try {
@@ -701,6 +729,7 @@ const reminders = computed(() =>
     })),
 );
 watch(page, (value) => {
+  if (previewMode) return;
   if (!userId.value) return;
   if (value === "notifications") loadNotifications();
   // Voltou para o início ou para as solicitações: traz as reservas mais recentes
@@ -709,6 +738,7 @@ watch(page, (value) => {
 });
 
 async function loadNotifications() {
+  if (previewMode) return;
   try {
     const response = await api.notifications({ per_page: 50 });
     notifications.value = response.data.map(toNotification);
@@ -718,6 +748,7 @@ async function loadNotifications() {
 }
 
 async function readNotifications() {
+  if (previewMode) return;
   try {
     await api.markAllNotificationsRead();
     notifications.value.forEach((n) => (n.read = true));
@@ -757,7 +788,7 @@ setInterval(() => {
 
 // Recarregou a página com o token ainda válido: volta direto para dentro do sistema
 onMounted(async () => {
-  if (previewSpace) return;
+  if (previewSpace || previewMode) return;
   if (!api.getToken()) return;
   try {
     const data = await api.me();
@@ -854,6 +885,7 @@ onMounted(async () => {
               </button>
             </div>
             <button class="primary wide">Entrar <ArrowRight /></button>
+            <a class="secondary wide preview-login-link" href="?preview=ui">Navegar sem API · prévia visual</a>
           </form>
         </section>
       </main>
@@ -983,15 +1015,29 @@ onMounted(async () => {
           </div>
         </header>
         <main id="main-content" class="content">
+          <aside v-if="previewMode" class="preview-banner" role="status">
+            Prévia visual sem backend: navegue pelas telas. Reservas, disponibilidade e configurações dependem da API; nenhum dado demonstrativo foi criado.
+          </aside>
           <p v-if="loadError" class="error" role="alert">{{ loadError }}</p>
+          <section v-if="page === 'home' && previewMode" class="preview-home">
+            <div class="page-heading">
+              <div><span class="eyebrow">AMBIENTES CRESENDO</span><h1>Bem-vindo à prévia<span class="green">.</span></h1><p>Explore a interface e os ambientes oficiais do sistema.</p></div>
+            </div>
+            <div class="cards home-cards">
+              <button v-for="space in spaces" :key="space.id" class="space-card preview-room-card" :class="`room-${space.theme}`" :style="{ '--space-accent': space.color }" @click="page = 'spaces'; selected = space.id">
+                <div class="card-image"><img :src="space.image" :alt="`Ilustração de ${space.name}`" /></div>
+                <div class="card-body"><div class="card-title"><h3>{{ space.name }}</h3><span class="space-status">Prévia visual</span></div><p>Capacidade e configuração: disponíveis pela API.</p><span class="card-cta">Explorar ambiente <ArrowRight size="16" /></span></div>
+              </button>
+            </div>
+          </section>
           <Dashboard
-            v-if="page === 'home' && profile !== 'Profissional' && canDashboard"
+            v-if="page === 'home' && !previewMode && profile !== 'Profissional' && canDashboard"
             :spaces="visibleSpaces"
             :records="scopedRecords"
             :profile="profile"
             :can-room-details="canViewRoomPeople"
             :can-booking-calendar="canViewBookings"
-          /><template v-if="page === 'home' && profile === 'Profissional'">
+          /><template v-if="page === 'home' && !previewMode && profile === 'Profissional'">
             <div class="page-heading">
               <div>
                 <span class="eyebrow">BEM-VINDO AO SEU ESPAÇO</span>
@@ -1150,7 +1196,7 @@ onMounted(async () => {
             <div v-if="filtered.length" class="cards">
               <article v-for="s in filtered" :key="s.id" class="space-card" :class="`room-${s.theme}`" :style="{ '--space-accent': s.color }">
                 <div class="card-image"><img :src="s.image" :alt="`Ilustração de ${s.name}`" /><span class="image-category">{{ s.category }}</span><button v-if="profile === 'Profissional'" class="favorite" :class="{ saved: favorites.includes(s.id) }" @click="favorite(s.id)" :aria-label="`Alternar favorito ${s.name}`" :aria-pressed="favorites.includes(s.id)"><Heart size="18" /></button></div>
-                <div class="card-body"><div class="card-title"><h3>{{ s.name }}</h3><span class="space-status" :class="{ pending: !s.configured, inactive: s.configured && !s.active }">{{ !s.configured ? 'Configuração pendente' : s.active ? 'Ativo' : 'Inativo' }}</span></div><p><Users size="14" /> {{ s.capacity ? `Até ${s.capacity} pessoas` : 'Capacidade a configurar' }}</p><p><MapPin size="14" /> {{ s.floor }}</p><p class="next-availability"><CalendarDays size="14" /> Próxima disponibilidade: {{ nextAvailabilityLabel(s) }} <button class="inline-link" @click="selected = s.id; page = 'calendar'">abrir agenda</button></p><div class="equipment"><span v-for="e in s.equipment" :key="e">{{ e }}</span></div><div class="card-actions"><button class="card-cta" @click="availability(s)">Ver detalhes <ArrowRight size="16" /></button><button class="secondary" @click="selected = s.id; page = 'calendar'">Abrir agenda</button><button v-if="profile === 'Gestor'" class="text-button" @click="openSpaceForm(s)">Configurar</button></div></div>
+                <div class="card-body"><div class="card-title"><h3>{{ s.name }}</h3><span class="space-status">{{ previewMode ? 'Prévia visual' : !s.configured ? 'Configuração pendente' : s.active ? 'Ativo' : 'Inativo' }}</span></div><p v-if="previewMode">Capacidade, situação e equipamentos são carregados pela API.</p><template v-else><p><Users size="14" /> {{ s.capacity ? `Até ${s.capacity} pessoas` : 'Capacidade a configurar' }}</p><p><MapPin size="14" /> {{ s.floor }}</p><p class="next-availability"><CalendarDays size="14" /> Próxima disponibilidade: {{ nextAvailabilityLabel(s) }} <button class="inline-link" @click="selected = s.id; page = 'calendar'">abrir agenda</button></p><div class="equipment"><span v-for="e in s.equipment" :key="e">{{ e }}</span></div></template><div class="card-actions"><button class="card-cta" @click="previewMode ? (selected = s.id, page = 'details') : availability(s)">Ver detalhes <ArrowRight size="16" /></button><button class="secondary" @click="selected = s.id; page = 'calendar'">Abrir agenda</button><button v-if="profile === 'Gestor' && !previewMode" class="text-button" @click="openSpaceForm(s)">Configurar</button></div></div>
               </article>
             </div>
             <div v-else class="empty"><Search /><h2>Nenhum espaço encontrado</h2><p>Tente outra busca ou ajuste os filtros.</p><button class="primary" @click="query = ''; category = 'Todos'; capacity = 0; equipment = 'Todos'; onlyFavorites = false">Limpar filtros</button></div>
@@ -1297,7 +1343,14 @@ onMounted(async () => {
                 class="detail-photo"
                 :src="current.image"
                 :alt="'Foto de ' + current.name"
-              /><span class="eyebrow">{{ current.category }}</span>
+              />
+              <template v-if="previewMode">
+                <span class="eyebrow">AMBIENTE CRESENDO</span>
+                <h1>{{ current.name }}</h1>
+                <p>Esta é uma visualização da interface. A descrição, capacidade, estrutura e situação serão carregadas da API.</p>
+                <button class="secondary" @click="page = 'calendar'">Abrir agenda</button>
+              </template>
+              <template v-else><span class="eyebrow">{{ current.category }}</span>
               <h1>{{ current.name }}</h1>
               <p>{{ current.floor }}</p>
               <h2>Capacidade e estrutura</h2>
@@ -1331,6 +1384,7 @@ onMounted(async () => {
               ><button class="secondary" @click="page = 'calendar'">
                 Ver disponibilidade
               </button>
+              </template>
             </div>
           </template>
           <template v-if="page === 'booking' && canCreateBookings">
@@ -1399,7 +1453,8 @@ onMounted(async () => {
                 Marcar como lidas
               </button>
             </div>
-            <section class="management-panel">
+            <section v-if="previewMode" class="management-panel"><p>Notificações e lembretes são fornecidos pela API após autenticação.</p></section>
+            <section v-else class="management-panel">
               <article
                 v-for="n in myNotifications"
                 :key="n.id"
@@ -1448,7 +1503,8 @@ onMounted(async () => {
                 />
               </div>
             </div>
-            <div v-if="current" class="calendar-layout">
+            <div v-if="current && previewMode" class="management-panel"><h2>{{ current.name }}</h2><p>A agenda e a disponibilidade são consultadas na API.</p></div>
+            <div v-else-if="current" class="calendar-layout">
               <aside class="space-detail">
                 <img :src="current.image" :alt="current.name" />
                 <div class="detail-body">
@@ -1770,7 +1826,8 @@ onMounted(async () => {
               </div>
             </section>
           </template>
-          <template v-if="page === 'reservations'">
+          <section v-if="page === 'reservations' && previewMode" class="management-panel"><h2>Reservas</h2><p>Os agendamentos e os dados pessoais são carregados com autorização pela API.</p></section>
+          <template v-if="page === 'reservations' && !previewMode">
             <div class="page-heading">
               <div>
                 <span class="eyebrow">ACOMPANHAMENTO DA AGENDA</span>
@@ -1881,7 +1938,8 @@ onMounted(async () => {
               </div>
             </div>
           </template>
-          <template v-if="page === 'reports' && canReports">
+          <section v-if="page === 'reports' && canReports && previewMode" class="management-panel"><h2>Relatórios e indicadores</h2><p>Os indicadores são calculados a partir dos registros persistidos e ficam disponíveis quando a API estiver conectada.</p></section>
+          <template v-if="page === 'reports' && canReports && !previewMode">
             <div class="page-heading">
               <div>
                 <span class="eyebrow">RELATÓRIOS E ANÁLISES</span>
@@ -1938,10 +1996,11 @@ onMounted(async () => {
             <p class="help">Os totais de reservas seguem todos os filtros e independem da paginação. A utilização por espaço considera as reservas que ocupam horário (pendentes, confirmadas e em andamento); o filtro de status altera apenas os totais de reservas. O detalhamento por horário ainda não é fornecido pela API.</p>
           </template>
           <Admin
-            v-if="page === 'admin' && profile === 'Gestor'"
+            v-if="page === 'admin' && profile === 'Gestor' && !previewMode"
             :current-user-id="userId"
           />
-          <History v-if="page === 'history' && profile === 'Gestor'" />
+          <section v-if="previewMode && ['admin', 'history'].includes(page)" class="management-panel"><h2>{{ page === 'admin' ? 'Administração' : 'Histórico de acessos' }}</h2><p>Esta área exibe informações protegidas que só podem ser consultadas pela API após autenticação.</p></section>
+          <History v-if="page === 'history' && profile === 'Gestor' && !previewMode" />
           <footer class="content-footer">
             <span>CRESENDO</span
             ><span>Espaços organizados para um cuidado melhor.</span>
