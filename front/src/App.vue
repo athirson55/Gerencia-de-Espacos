@@ -32,7 +32,7 @@ import {
 import * as api from "./api";
 import { toSpace, toRecord, toNotification, PROFILE_LABEL } from "./adapters";
 import brandMark from "./assets/cresendo-mark.svg";
-import clinicPhoto from "./assets/cresendo.jpeg";
+import clinicPhoto from "./assets/cresendo.png";
 import Admin from "./Admin.vue";
 import History from "./History.vue";
 
