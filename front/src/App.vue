@@ -31,7 +31,6 @@ import {
 } from "lucide-vue-next";
 import * as api from "./api";
 import { toSpace, toRecord, toNotification, PROFILE_LABEL } from "./adapters";
-import brandMark from "./assets/cresendo-mark.svg";
 import clinicPhoto from "./assets/cresendo.png";
 import brandWordmark from "./assets/cresendo-wordmark.png";
 import Admin from "./Admin.vue";
@@ -792,7 +791,7 @@ onMounted(async () => {
     <template v-if="page === 'login'">
       <div class="auth-top">
         <a class="brand" href="#" @click.prevent="page = 'login'"
-          ><img class="brand-mark" :src="brandMark" alt="" /><img class="brand-wordmark" :src="brandWordmark" alt="Cresendo" /></a
+          ><img class="brand-wordmark" :src="brandWordmark" alt="Cresendo" /></a
         ><span>GESTÃO DE ESPAÇOS <i> / </i> CRESENDO</span
         ><button
           class="icon"
@@ -968,7 +967,7 @@ onMounted(async () => {
       </aside>
       <div class="workspace">
         <header class="topbar">
-          <a class="brand topbar-brand" href="#" aria-label="Cresendo — ir para Início" @click.prevent="handleSidebarLogo"><img class="brand-mark" :src="brandMark" alt="" /><img class="brand-wordmark" :src="brandWordmark" alt="" /></a>
+          <a class="brand topbar-brand" href="#" aria-label="Cresendo — ir para Início" @click.prevent="handleSidebarLogo"><img class="brand-wordmark" :src="brandWordmark" alt="" /></a>
           <div class="top-actions">
             <button
               class="icon"
