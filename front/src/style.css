@@ -171,10 +171,11 @@ p {
 .brand-mark-small + * {
   vertical-align: middle;
 }
-.brand > span {
-  font-size: 30px;
-  font-weight: 800;
-  letter-spacing: -1px;
+.brand-wordmark {
+  display: block;
+  width: auto;
+  height: 34px;
+  object-fit: contain;
 }
 .brand small {
   font-size: 10px;
@@ -471,8 +472,8 @@ p {
   width: 34px;
   height: 38px;
 }
-.topbar-brand > span {
-  font-size: 24px;
+.topbar-brand > .brand-wordmark {
+  height: 26px;
 }
 .topbar > span {
   display: flex;
@@ -1723,8 +1724,8 @@ input[type="date"] {
     height: 30px;
     width: 30px;
   }
-  .sidebar .brand > span {
-    font-size: 23px;
+  .sidebar .brand > .brand-wordmark {
+    height: 27px;
   }
   .sidebar .nav-label {
     display: none;
@@ -1768,8 +1769,8 @@ input[type="date"] {
     width: 27px;
     height: 30px;
   }
-  .topbar-brand > span {
-    font-size: 18px;
+  .topbar-brand > .brand-wordmark {
+    height: 22px;
   }
   .topbar > span {
     display: none;
