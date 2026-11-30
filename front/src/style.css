@@ -265,52 +265,6 @@ p {
   object-fit: contain;
   background: #fff;
 }
-.story-image {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(180deg, #51446708 0%, #514467a8 47%, #514467f0 100%),
-    url("https://images.unsplash.com/photo-1497366811353-6870744d04b2?auto=format&fit=crop&w=1400&q=90")
-      center/cover;
-}
-.story-content {
-  position: relative;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  padding: 48px;
-  color: #fff;
-}
-.story-content h1 {
-  font-size: 43px;
-  line-height: 1.25;
-  margin: 20px 0;
-}
-.story-content em {
-  font-style: normal;
-  color: #eac66f;
-}
-.story-content p {
-  color: #bfced2;
-}
-.story-footer {
-  display: flex;
-  justify-content: space-between;
-  border-top: 1px solid #ffffff30;
-  margin-top: 55px;
-  padding-top: 25px;
-  font-size: 14px;
-  color: #a6bbbc;
-}
-.story-footer span {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.story-footer svg {
-  color: var(--green);
-}
 .auth-form {
   align-self: center;
   width: 100%;
@@ -593,12 +547,22 @@ p {
   position: relative;
   overflow: hidden;
   padding: 36px 38px;
-  background:
-    linear-gradient(90deg, #514467 3%, #514467e8 35%, #51446712 90%),
-    url("https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&w=1800&q=90")
-      center 52% / cover;
+  background: linear-gradient(90deg, #514467 3%, #514467e8 48%, #51446712 100%);
   color: white;
   min-height: 293px;
+}
+.hero-clinic-photo {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 34%;
+  height: 100%;
+  object-fit: contain;
+  background: #fff;
+}
+.hero > div:first-of-type {
+  position: relative;
+  z-index: 1;
+  max-width: 68%;
 }
 .hero .eyebrow {
   font-size: 14px;
@@ -1840,6 +1804,12 @@ input[type="date"] {
   .hero {
     padding: 28px 24px;
     min-height: 290px;
+  }
+  .hero-clinic-photo {
+    width: 36%;
+  }
+  .hero > div:first-of-type {
+    max-width: 70%;
   }
   .hero h2 {
     font-size: 28px;

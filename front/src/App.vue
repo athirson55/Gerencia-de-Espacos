@@ -32,7 +32,7 @@ import {
 import * as api from "./api";
 import { toSpace, toRecord, toNotification, PROFILE_LABEL } from "./adapters";
 import brandMark from "./assets/cresendo-mark.svg";
-import clinicBrand from "./assets/cresendo-clinic-logo.svg";
+import clinicPhoto from "./assets/cresendo.jpeg";
 import Admin from "./Admin.vue";
 import History from "./History.vue";
 
@@ -803,7 +803,7 @@ onMounted(async () => {
       </div>
       <main class="auth-layout">
         <section class="auth-story">
-          <img class="login-brand-image" :src="clinicBrand" alt="Cl�nica Cresendo: �rvore com duas crian�as e o nome Cresendo." />
+          <img class="login-brand-image" :src="clinicPhoto" alt="Identidade visual da Clínica Cresendo: árvore com duas crianças e o nome Cresendo." />
         </section>
         <section class="auth-form">
           <form @submit.prevent="login">
@@ -1010,6 +1010,7 @@ onMounted(async () => {
               </div>
             </div>
             <section class="hero">
+              <img class="hero-clinic-photo" :src="clinicPhoto" alt="Identidade visual da Clínica Cresendo." />
               <div>
                 <span class="eyebrow"
                   >CONECTAR · COMPARTILHAR · TRANSFORMAR</span
